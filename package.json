@@ -1,0 +1,15 @@
+{
+  "name": "adventure-lab",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Adventure Lab — WebGPU 3D Physics-Based Action Sports & STEM Learning Platform",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=@adventure-lab/hub run dev",
+    "build": "npm --workspace=@adventure-lab/physics run build && npm --workspace=@adventure-lab/hub run build",
+    "test:physics": "npm --workspace=@adventure-lab/physics run test"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@adventure-lab/physics",
+  "version": "0.1.0",
+  "description": "Zero-GC, pure-TypeScript analytical educational physics core for Adventure Lab",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/tests/physics.test.js"
+  },
+  "keywords": [
+    "physics",
+    "education",
+    "stem",
+    "kinematics",
+    "simulation"
+  ]
+}
