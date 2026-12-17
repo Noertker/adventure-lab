@@ -108,12 +108,14 @@ export type {
 } from "./replay.js";
 
 export {
+  CONTRACT_SLUG_REGEX,
   LEARNING_TIERS,
   getLearningTierMeta,
   CHALLENGES,
   CHALLENGE_LIST,
   getChallengeById,
   getChallengesBySport,
+  generateDynamicChallenge,
   solveSkate10StairGap,
   solvePlanetOllie,
   solveBikeCanyonDrop

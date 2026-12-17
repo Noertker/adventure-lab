@@ -3526,3 +3526,326 @@ body,
   font-weight: 700;
   color: #7dd3fc;
 }
+
+/* ============================================================================
+   Roadschool Atlas Contract v1 — Explorer Picker, Mastery Badges & New Problem
+   ============================================================================ */
+
+.top-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.explorer-picker-wrap {
+  position: relative;
+}
+
+.explorer-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  max-width: 170px;
+}
+
+.explorer-pill-btn:hover,
+.explorer-pill-btn.open {
+  border-color: #38bdf8;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.explorer-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-pill-caret {
+  font-size: 10px;
+  opacity: 0.72;
+}
+
+.explorer-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 268px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 15px;
+  padding: 12px;
+  color: #f8fafc;
+  box-shadow: 0 18px 42px rgba(2, 6, 23, 0.45);
+  backdrop-filter: blur(14px);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.explorer-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.explorer-mode-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
+
+.explorer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.explorer-row-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: rgba(30, 41, 59, 0.65);
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.explorer-row-btn:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(30, 41, 59, 0.95);
+}
+
+.explorer-row-btn.active {
+  background: rgba(14, 165, 233, 0.24);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.explorer-row-avatar {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.explorer-row-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-row-check {
+  color: #34d399;
+  font-weight: 900;
+}
+
+.explorer-add-form {
+  display: flex;
+  gap: 6px;
+}
+
+.explorer-add-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(2, 6, 23, 0.72);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.explorer-add-input:focus {
+  border-color: #38bdf8;
+}
+
+.explorer-add-submit {
+  border: none;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: linear-gradient(135deg, #0ea5e9, #10b981);
+  color: #022c22;
+  font-size: 11.5px;
+  font-weight: 850;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.explorer-add-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.explorer-popover-footer {
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.explorer-atlas-link {
+  color: #7dd3fc;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.explorer-atlas-link:hover {
+  text-decoration: underline;
+}
+
+.explorer-sync-note {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.38;
+  color: #94a3b8;
+}
+
+/* Portal Experiment Card Live Mastery Progress */
+.exp-mastery-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+}
+
+.exp-mastery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #166534;
+}
+
+.exp-mastery-score strong {
+  font-family: var(--font-mono);
+  font-weight: 850;
+  color: #14532d;
+}
+
+.exp-mastery-streak {
+  font-size: 11px;
+  font-weight: 800;
+  color: #c2410c;
+}
+
+.exp-mastery-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: #dcfce7;
+  overflow: hidden;
+}
+
+.exp-mastery-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #0ea5e9);
+  transition: width 0.25s ease;
+}
+
+/* Walkthrough Top Row: Tier Chips + Sleek Mastery Badge */
+.wt-tier-mastery-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wt-tier-mastery-row .wt-tier-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.wt-mastery-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  color: #a7f3d0;
+  font-size: 0.67rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.wt-mastery-label {
+  color: #6ee7b7;
+  font-weight: 600;
+}
+
+.wt-mastery-badge strong {
+  color: #ecfdf5;
+  font-family: var(--font-mono);
+  font-weight: 850;
+}
+
+.wt-mastery-streak {
+  color: #fde047;
+  font-weight: 800;
+}
+
+/* Step 3 Eyebrow + New Problem Ghost Button */
+.wt-eyebrow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wt-mini-ghost-btn {
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.78);
+  color: #e2e8f0;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.wt-mini-ghost-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.22);
+  color: #ffffff;
+}

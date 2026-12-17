@@ -4,6 +4,7 @@ import assert from "node:assert";
 import {
   CHALLENGES,
   CHALLENGE_LIST,
+  CONTRACT_SLUG_REGEX,
   EnergyTracker,
   FIXED_STEP_DT,
   FORCE_STYLE_META,
@@ -29,6 +30,7 @@ import {
   createAngularMomentumState,
   expDamp,
   findNearestOnPolyline,
+  generateDynamicChallenge,
   getChallengeById,
   getChallengesBySport,
   getLearningTierMeta,
@@ -55,6 +57,7 @@ import {
   vec3Normalize,
   wrapAngle,
   type BallisticBody,
+  type ChallengeId,
   type ForceKind,
   type LearningTier
 } from "../src/index.js";
@@ -888,6 +891,316 @@ describe("4-Tier Guided Learning Ladder Curriculum", () => {
         false,
         `${spec.id} 1.5x base tol must fail college`
       );
+    }
+  });
+});
+
+describe("Contract v1 Slugs & Dynamic Parametric Problem Generator", () => {
+  const ALL_IDS: readonly ChallengeId[] = [
+    "skate-10-stair-gap",
+    "skate-planet-ollie",
+    "snow-park-sweet-spot",
+    "snow-energy-drop",
+    "surf-hollow-barrel",
+    "surf-buoyancy-catch",
+    "bike-canyon-drop"
+  ];
+  const ALL_TIERS: readonly LearningTier[] = [
+    "elementary",
+    "middle",
+    "high",
+    "college"
+  ];
+
+  it("validates Contract v1 experimentId and skillId slugs for all 7 challenges", () => {
+    const expectedSlugs: Record<
+      ChallengeId,
+      { experimentId: string; skillId: string }
+    > = {
+      "skate-10-stair-gap": {
+        experimentId: "skate-lab.10-stair-gap",
+        skillId: "physics.projectile-horizontal"
+      },
+      "skate-planet-ollie": {
+        experimentId: "skate-lab.planet-ollie",
+        skillId: "physics.impulse-momentum"
+      },
+      "snow-park-sweet-spot": {
+        experimentId: "snow-lab.park-sweet-spot",
+        skillId: "physics.projectile-range"
+      },
+      "snow-energy-drop": {
+        experimentId: "snow-lab.energy-drop",
+        skillId: "physics.energy-conservation"
+      },
+      "surf-hollow-barrel": {
+        experimentId: "swell-lab.hollow-barrel",
+        skillId: "physics.wave-breaking"
+      },
+      "surf-buoyancy-catch": {
+        experimentId: "swell-lab.buoyancy-catch",
+        skillId: "physics.buoyancy"
+      },
+      "bike-canyon-drop": {
+        experimentId: "bike-lab.canyon-drop",
+        skillId: "physics.cliff-drop-kinematics"
+      }
+    };
+
+    for (const id of ALL_IDS) {
+      const spec = CHALLENGES[id];
+      assert.equal(spec.experimentId, expectedSlugs[id].experimentId);
+      assert.equal(spec.skillId, expectedSlugs[id].skillId);
+      assert.ok(
+        CONTRACT_SLUG_REGEX.test(spec.experimentId),
+        `${id} experimentId "${spec.experimentId}" failed CONTRACT_SLUG_REGEX`
+      );
+      assert.ok(
+        CONTRACT_SLUG_REGEX.test(spec.skillId),
+        `${id} skillId "${spec.skillId}" failed CONTRACT_SLUG_REGEX`
+      );
+    }
+  });
+
+  it("generates deterministic, distinct, valid parametric challenges across all 7 experiments × 4 tiers", () => {
+    const seeds = [101, 202, 303, 404, 505, 606, 707, 808];
+    const masteryByTier: Record<LearningTier, number> = {
+      elementary: 15,
+      middle: 45,
+      high: 75,
+      college: 95
+    };
+
+    for (const id of ALL_IDS) {
+      for (const tier of ALL_TIERS) {
+        const mastery = masteryByTier[tier];
+
+        // 1. Determinism check: identical inputs => identical problem
+        const first = generateDynamicChallenge(id, tier, mastery, 4242);
+        const second = generateDynamicChallenge(id, tier, mastery, 4242);
+        assert.equal(first.exactAnswer, second.exactAnswer);
+        assert.deepStrictEqual(first.params, second.params);
+        assert.equal(first.min, second.min);
+        assert.equal(first.max, second.max);
+        assert.equal(first.defaultGuess, second.defaultGuess);
+        assert.equal(first.prompt, second.prompt);
+        assert.deepStrictEqual(first.guidedByTier, second.guidedByTier);
+
+        // 2. Diversity & validity across seeds
+        const seenSignatures = new Set<string>();
+        for (const seed of seeds) {
+          const spec = generateDynamicChallenge(id, tier, mastery, seed);
+          seenSignatures.add(
+            `${spec.exactAnswer}|${JSON.stringify(spec.params)}`
+          );
+
+          // Contract slugs preserved & valid
+          assert.equal(spec.experimentId, CHALLENGES[id].experimentId);
+          assert.equal(spec.skillId, CHALLENGES[id].skillId);
+          assert.ok(CONTRACT_SLUG_REGEX.test(spec.experimentId));
+          assert.ok(CONTRACT_SLUG_REGEX.test(spec.skillId));
+
+          // Bounds & defaultGuess sanity
+          assert.ok(
+            spec.min < spec.exactAnswer && spec.exactAnswer < spec.max,
+            `${id}/${tier}/seed=${seed}: exactAnswer ${spec.exactAnswer} not inside (${spec.min}, ${spec.max})`
+          );
+          assert.ok(
+            spec.defaultGuess >= spec.min && spec.defaultGuess <= spec.max,
+            `${id}/${tier}/seed=${seed}: defaultGuess ${spec.defaultGuess} outside [${spec.min}, ${spec.max}]`
+          );
+          assert.equal(
+            spec.evaluateForTier(spec.defaultGuess, tier).passed,
+            false,
+            `${id}/${tier}/seed=${seed}: defaultGuess ${spec.defaultGuess} must not trivially pass`
+          );
+
+          // Exact answer passes with 3 stars across all 4 tiers; min/max fail
+          for (const evalTier of ALL_TIERS) {
+            const exactEval = spec.evaluateForTier(spec.exactAnswer, evalTier);
+            assert.equal(exactEval.passed, true);
+            assert.equal(exactEval.stars, 3);
+
+            const lowEval = spec.evaluateForTier(spec.min, evalTier);
+            assert.equal(lowEval.passed, false);
+            assert.equal(lowEval.direction, "too_low");
+
+            const highEval = spec.evaluateForTier(spec.max, evalTier);
+            assert.equal(highEval.passed, false);
+            assert.equal(highEval.direction, "too_high");
+
+            const cur = spec.guidedByTier[evalTier];
+            assert.equal(cur.steps.length, 3);
+            assert.equal(
+              cur.steps[0].checkChoices?.filter((c) => c.isCorrect).length,
+              1
+            );
+          }
+
+          // Verify analytical physics accuracy & dynamic param interpolation in prompt + workedSolution
+          const tierCur = spec.guidedByTier[tier];
+          const allText = `${spec.prompt} ${tierCur.prompt} ${tierCur.workedSolution}`;
+
+          switch (id) {
+            case "skate-10-stair-gap": {
+              const { stairCount, dropM, gapM, gravityMs2 } = spec.params;
+              assert.ok(stairCount >= 6 && stairCount <= 14);
+              const expected = computeHorizontalGapMinSpeed(
+                dropM,
+                gapM,
+                gravityMs2,
+                0
+              );
+              assertRelClose(spec.exactAnswer, expected, 0.005, `${id} exact`);
+              assert.ok(
+                tierCur.prompt.includes(dropM.toFixed(2)) &&
+                  tierCur.prompt.includes(gapM.toFixed(2)),
+                `${id}/${tier} prompt missing generated dropM/gapM (${dropM}, ${gapM})`
+              );
+              assert.ok(
+                tierCur.workedSolution.includes(spec.exactAnswer.toFixed(2)),
+                `${id}/${tier} workedSolution missing exactAnswer ${spec.exactAnswer.toFixed(2)}`
+              );
+              break;
+            }
+            case "bike-canyon-drop": {
+              const { dropM, gapM, catchSlopeDeg, gravityMs2 } = spec.params;
+              assert.ok(dropM >= 5.0 && dropM <= 12.0);
+              assert.ok(gapM >= 7.0 && gapM <= 15.5);
+              assert.ok(catchSlopeDeg >= 32 && catchSlopeDeg <= 38);
+              const sol = solveBikeCanyonDrop(dropM, gapM, gravityMs2);
+              assertRelClose(
+                spec.exactAnswer,
+                sol.minRollOffSpeedMs,
+                0.005,
+                `${id} exact`
+              );
+              assert.ok(
+                tierCur.prompt.includes(dropM.toFixed(1)) &&
+                  tierCur.prompt.includes(gapM.toFixed(1)),
+                `${id}/${tier} prompt missing dropM/gapM (${dropM}, ${gapM})`
+              );
+              assert.ok(
+                tierCur.workedSolution.includes(spec.exactAnswer.toFixed(2)),
+                `${id}/${tier} workedSolution missing exactAnswer`
+              );
+              break;
+            }
+            case "snow-park-sweet-spot": {
+              const { angleDeg, targetRangeM, gravityMs2 } = spec.params;
+              assert.ok(angleDeg >= 24 && angleDeg <= 36);
+              assert.ok(targetRangeM >= 12.0 && targetRangeM <= 26.0);
+              const expected = computeSpeedForProjectileRange(
+                targetRangeM,
+                angleDeg,
+                gravityMs2
+              );
+              assertRelClose(spec.exactAnswer, expected, 0.005, `${id} exact`);
+              assert.ok(
+                tierCur.prompt.includes(String(angleDeg)) &&
+                  tierCur.prompt.includes(targetRangeM.toFixed(1)),
+                `${id}/${tier} prompt missing angleDeg/targetRangeM`
+              );
+              assert.ok(
+                tierCur.workedSolution.includes(spec.exactAnswer.toFixed(2)),
+                `${id}/${tier} workedSolution missing exactAnswer`
+              );
+              break;
+            }
+            case "snow-energy-drop": {
+              const { slopeDeg, targetSpeedMs, gravityMs2 } = spec.params;
+              assert.ok(slopeDeg >= 22 && slopeDeg <= 36);
+              assert.ok(targetSpeedMs >= 10.0 && targetSpeedMs <= 18.0);
+              const expected =
+                (targetSpeedMs * targetSpeedMs) /
+                (2 * gravityMs2 * Math.sin((slopeDeg * Math.PI) / 180));
+              assertRelClose(spec.exactAnswer, expected, 0.005, `${id} exact`);
+              assert.ok(
+                tierCur.prompt.includes(String(slopeDeg)) &&
+                  tierCur.prompt.includes(targetSpeedMs.toFixed(1)),
+                `${id}/${tier} prompt missing slopeDeg/targetSpeedMs`
+              );
+              assert.ok(
+                tierCur.workedSolution.includes(spec.exactAnswer.toFixed(2)),
+                `${id}/${tier} workedSolution missing exactAnswer`
+              );
+              break;
+            }
+            case "skate-planet-ollie": {
+              const { massKg, targetHeightM } = spec.params;
+              assert.ok(massKg >= 48 && massKg <= 76);
+              assert.ok(targetHeightM >= 0.36 && targetHeightM <= 0.76);
+              const sol = solvePlanetOllie("earth", massKg, targetHeightM);
+              assertRelClose(
+                spec.exactAnswer,
+                sol.requiredImpulseNs,
+                0.005,
+                `${id} exact`
+              );
+              assert.ok(
+                tierCur.prompt.includes(String(massKg)) &&
+                  tierCur.prompt.includes(targetHeightM.toFixed(2)),
+                `${id}/${tier} prompt missing massKg/targetHeightM`
+              );
+              assert.ok(
+                tierCur.workedSolution.includes(spec.exactAnswer.toFixed(1)),
+                `${id}/${tier} workedSolution missing exactAnswer`
+              );
+              break;
+            }
+            case "surf-hollow-barrel": {
+              const { beachSlope, swellHeightM, targetXi, gravityMs2 } =
+                spec.params;
+              assert.ok(beachSlope >= 0.08 && beachSlope <= 0.14);
+              assert.ok(swellHeightM >= 1.6 && swellHeightM <= 3.4);
+              assert.equal(targetXi, 1.5);
+              const expected = solvePeriodForIribarren(
+                targetXi,
+                beachSlope,
+                swellHeightM,
+                gravityMs2
+              );
+              assertRelClose(spec.exactAnswer, expected, 0.01, `${id} exact`);
+              assert.ok(
+                tierCur.prompt.includes(swellHeightM.toFixed(1)) &&
+                  allText.includes(String(beachSlope)),
+                `${id}/${tier} prompt missing swellHeightM/beachSlope`
+              );
+              assert.ok(
+                tierCur.workedSolution.includes(spec.exactAnswer.toFixed(1)),
+                `${id}/${tier} workedSolution missing exactAnswer`
+              );
+              break;
+            }
+            case "surf-buoyancy-catch": {
+              const { massKg, targetSupportRatio, seawaterDensityKgM3 } =
+                spec.params;
+              assert.ok(massKg >= 48 && massKg <= 88);
+              assert.ok(targetSupportRatio >= 0.4 && targetSupportRatio <= 0.6);
+              const expected = solveMinimumBoardVolumeL(
+                massKg,
+                targetSupportRatio,
+                seawaterDensityKgM3
+              );
+              assertRelClose(spec.exactAnswer, expected, 0.005, `${id} exact`);
+              assert.ok(
+                tierCur.prompt.includes(String(massKg)),
+                `${id}/${tier} prompt missing massKg`
+              );
+              assert.ok(
+                tierCur.workedSolution.includes(spec.exactAnswer.toFixed(2)),
+                `${id}/${tier} workedSolution missing exactAnswer`
+              );
+              break;
+            }
+          }
+        }
+
+        assert.ok(
+          seenSignatures.size >= 3,
+          `${id}/${tier}: expected distinct problems across seeds, got only ${seenSignatures.size}`
+        );
+      }
     }
   });
 });

@@ -29,6 +29,7 @@ import {
   type BallisticBody,
   type ChallengeEvaluation,
   type ChallengeId,
+  type ChallengeSpec,
   type EnergySnapshot,
   type ForceEntry,
   type LearningTier,
@@ -70,7 +71,8 @@ export interface LabTelemetry {
 }
 
 export interface LabSceneProps {
-  challengeId: ChallengeId;
+  challenge: ChallengeSpec;
+  challengeId?: ChallengeId;
   learningTier: LearningTier;
   userValue: number;
   planetId: PlanetId;
@@ -87,6 +89,7 @@ export interface LabSceneProps {
 }
 
 interface BridgeConfig {
+  challenge: ChallengeSpec;
   challengeId: ChallengeId;
   learningTier: LearningTier;
   userValue: number;
@@ -143,6 +146,7 @@ const DEFAULT_POSE: LabPose = {
 // without ever re-rendering or remounting the WebGPU <Canvas>.
 class LabBridgeStore {
   private config: BridgeConfig = {
+    challenge: CHALLENGES["skate-10-stair-gap"],
     challengeId: "skate-10-stair-gap",
     learningTier: "middle",
     userValue: CHALLENGES["skate-10-stair-gap"].defaultGuess,
@@ -183,6 +187,7 @@ class LabBridgeStore {
   public update(next: BridgeConfig): void {
     const prev = this.config;
     if (
+      prev.challenge === next.challenge &&
       prev.challengeId === next.challengeId &&
       prev.learningTier === next.learningTier &&
       prev.userValue === next.userValue &&
@@ -252,31 +257,79 @@ class LabBridgeStore {
 
 const labStore = new LabBridgeStore();
 
-// Helper geometry/physics functions
-function stairSurfaceY(z: number): number {
-  if (z >= 0) return 1.8;
-  if (z <= -4.2) return 0;
-  const stepIdx = Math.ceil(-z / 0.42);
-  return Math.max(0, 1.8 - stepIdx * 0.18);
+// Helper geometry/physics functions (dynamically parameterized from challenge.params!)
+function stairSurfaceY(
+  z: number,
+  dropM = 1.8,
+  gapM = 4.2,
+  stairCount = 10
+): number {
+  const safeCount = Math.max(4, Math.round(stairCount));
+  if (z >= 0) return dropM;
+  if (z <= -gapM) return 0;
+  const tread = gapM / safeCount;
+  const riser = dropM / safeCount;
+  const stepIdx = Math.ceil(-z / tread);
+  return Math.max(0, dropM - stepIdx * riser);
 }
 
-const DEG30 = (30 * Math.PI) / 180;
-const SIN30 = Math.sin(DEG30);
-const COS30 = Math.cos(DEG30);
+const SNOW_KICKER_LIP_Y = 2.4;
+const BIKE_CATCH_RUN = 8.0; // catch-slope horizontal run beyond canyon lip
 
-const DEG35 = (35 * Math.PI) / 180;
-const SIN35 = Math.sin(DEG35);
-const COS35 = Math.cos(DEG35);
-const TAN35 = Math.tan(DEG35);
-const BIKE_CATCH_RUN = 8.0; // z = -10..-18
-const BIKE_CATCH_LIP_Y = BIKE_CATCH_RUN * TAN35; // ~5.60 m (meets desert floor y = 0 at z = -18)
-const BIKE_CLIFF_Y = BIKE_CATCH_LIP_Y + 8.0; // ~13.60 m (exact 8.00 m vertical drop to catch-slope lip!)
+interface BikeCanyonMetrics {
+  dropM: number;
+  gapM: number;
+  catchSlopeDeg: number;
+  slopeRad: number;
+  sinS: number;
+  cosS: number;
+  tanS: number;
+  catchRun: number;
+  catchLipY: number;
+  cliffY: number;
+}
 
-function canyonSurfaceY(z: number): number {
-  if (z >= 0) return BIKE_CLIFF_Y;
-  if (z > -10.0) return 0;
-  if (z >= -18.0) {
-    return Math.max(0, BIKE_CATCH_LIP_Y - (-z - 10.0) * TAN35);
+function getBikeCanyonMetrics(
+  dropM = 8.0,
+  gapM = 10.0,
+  catchSlopeDeg = 35
+): BikeCanyonMetrics {
+  const slopeRad = (catchSlopeDeg * Math.PI) / 180;
+  const sinS = Math.sin(slopeRad);
+  const cosS = Math.cos(slopeRad);
+  const tanS = Math.tan(slopeRad);
+  const catchRun = BIKE_CATCH_RUN;
+  const catchLipY = catchRun * tanS;
+  const cliffY = catchLipY + dropM;
+  return {
+    dropM,
+    gapM,
+    catchSlopeDeg,
+    slopeRad,
+    sinS,
+    cosS,
+    tanS,
+    catchRun,
+    catchLipY,
+    cliffY
+  };
+}
+
+function canyonSurfaceY(
+  z: number,
+  dropM = 8.0,
+  gapM = 10.0,
+  catchSlopeDeg = 35
+): number {
+  const { catchRun, catchLipY, cliffY, tanS } = getBikeCanyonMetrics(
+    dropM,
+    gapM,
+    catchSlopeDeg
+  );
+  if (z >= 0) return cliffY;
+  if (z > -gapM) return 0;
+  if (z >= -(gapM + catchRun)) {
+    return Math.max(0, catchLipY - (-z - gapM) * tanS);
   }
   return 0;
 }
@@ -298,9 +351,8 @@ function interpolatePose(a: LabPose, b: LabPose, alpha: number): LabPose {
   };
 }
 
-function getMassForChallenge(id: ChallengeId): number {
-  const c = CHALLENGES[id];
-  return c.params.massKg ?? (c.sport === "skate" ? 60 : 70);
+function getMassForChallenge(challenge: ChallengeSpec): number {
+  return challenge.params.massKg ?? (challenge.sport === "skate" ? 60 : 70);
 }
 
 function buildDynamicEvaluation(
@@ -765,38 +817,48 @@ const BikeRider: React.FC<{ pose: LabPose }> = ({ pose }) => {
 // Tailored 3D Sport Arenas
 // ============================================================================
 
-const SkateStairsArena: React.FC = () => {
+const SkateStairsArena: React.FC<{
+  dropM: number;
+  gapM: number;
+  stairCount: number;
+}> = ({ dropM, gapM, stairCount }) => {
+  const safeCount = Math.max(4, Math.round(stairCount));
+  const tread = gapM / safeCount;
+  const riser = dropM / safeCount;
+  const railLen = Math.hypot(gapM, dropM);
+  const railAngle = Math.atan2(gapM, dropM);
+
   const steps = useMemo(() => {
     const arr: { idx: number; y: number; z: number; h: number }[] = [];
-    for (let i = 0; i < 10; i++) {
-      const h = 1.8 - (i + 1) * 0.18;
+    for (let i = 0; i < safeCount; i++) {
+      const h = dropM - (i + 1) * riser;
       if (h > 0.01) {
         arr.push({
           idx: i,
           y: h * 0.5,
-          z: -i * 0.42 - 0.21,
+          z: -i * tread - tread * 0.5,
           h
         });
       }
     }
     return arr;
-  }, []);
+  }, [dropM, riser, safeCount, tread]);
 
   return (
     <group name="skate-10-stair-arena">
       {/* Ground Plaza */}
-      <mesh position={[0, -0.1, -3.0]} receiveShadow>
-        <boxGeometry args={[28, 0.2, 30]} />
+      <mesh position={[0, -0.1, -Math.max(3.0, gapM * 0.7)]} receiveShadow>
+        <boxGeometry args={[28, 0.2, Math.max(30, gapM + 24)]} />
         <meshStandardMaterial color="#cbd5e1" roughness={0.85} />
       </mesh>
 
-      {/* Upper Concrete Deck (y = 1.80 m, z = 0..+6) */}
-      <mesh position={[0, 0.9, 3.0]} receiveShadow>
-        <boxGeometry args={[6.4, 1.8, 6.0]} />
+      {/* Upper Concrete Deck (y = dropM, z = 0..+6) */}
+      <mesh position={[0, dropM * 0.5, 3.0]} receiveShadow>
+        <boxGeometry args={[6.4, dropM, 6.0]} />
         <meshStandardMaterial color="#94a3b8" roughness={0.78} />
       </mesh>
       {/* Crisp lip coping bar at z = 0 */}
-      <mesh position={[0, 1.81, 0]}>
+      <mesh position={[0, dropM + 0.01, 0]}>
         <boxGeometry args={[6.42, 0.06, 0.08]} />
         <meshStandardMaterial
           color="#facc15"
@@ -806,18 +868,18 @@ const SkateStairsArena: React.FC = () => {
         />
       </mesh>
 
-      {/* 10 Concrete Steps */}
+      {/* Dynamic Concrete Steps spanning gapM & dropM */}
       {steps.map((s) => (
         <group key={s.idx}>
           <mesh position={[0, s.y, s.z]}>
-            <boxGeometry args={[5.8, s.h, 0.42]} />
+            <boxGeometry args={[5.8, s.h, tread]} />
             <meshStandardMaterial
               color={s.idx % 2 === 0 ? "#aebbc9" : "#9aa8b8"}
               roughness={0.8}
             />
           </mesh>
           {/* Step edge highlight strip */}
-          <mesh position={[0, s.h, s.z - 0.19]}>
+          <mesh position={[0, s.h, s.z - tread * 0.45]}>
             <boxGeometry args={[5.82, 0.025, 0.04]} />
             <meshStandardMaterial color="#e2e8f0" roughness={0.5} />
           </mesh>
@@ -826,22 +888,25 @@ const SkateStairsArena: React.FC = () => {
 
       {/* Side Steel Handrail descending beside stairs */}
       <group position={[2.65, 0, 0]}>
-        <mesh position={[0, 1.44, -2.1]} rotation={[1.1659, 0, 0]}>
-          <cylinderGeometry args={[0.04, 0.04, 4.57, 12]} />
+        <mesh
+          position={[0, dropM * 0.5 + 0.54, -gapM * 0.5]}
+          rotation={[railAngle, 0, 0]}
+        >
+          <cylinderGeometry args={[0.04, 0.04, railLen, 12]} />
           <meshStandardMaterial color="#38bdf8" metalness={0.7} roughness={0.25} />
         </mesh>
-        <mesh position={[0, 2.07, -0.05]}>
+        <mesh position={[0, dropM + 0.27, -0.05]}>
           <cylinderGeometry args={[0.032, 0.032, 0.54, 10]} />
           <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.3} />
         </mesh>
-        <mesh position={[0, 0.27, -4.15]}>
+        <mesh position={[0, 0.27, -gapM + 0.05]}>
           <cylinderGeometry args={[0.032, 0.032, 0.54, 10]} />
           <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.3} />
         </mesh>
       </group>
 
-      {/* Glowing Green Landing Target Pad at z <= -4.20 m */}
-      <mesh position={[0, 0.015, -5.45]} rotation={[-Math.PI / 2, 0, 0]}>
+      {/* Glowing Green Landing Target Pad at z <= -gapM */}
+      <mesh position={[0, 0.015, -gapM - 1.25]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[5.8, 2.5]} />
         <meshStandardMaterial
           color="#10b981"
@@ -851,8 +916,8 @@ const SkateStairsArena: React.FC = () => {
           opacity={0.72}
         />
       </mesh>
-      {/* Exact 4.20 m clearance threshold bar */}
-      <mesh position={[0, 0.03, -4.2]}>
+      {/* Exact clearance threshold bar at z = -gapM */}
+      <mesh position={[0, 0.03, -gapM]}>
         <boxGeometry args={[6.0, 0.04, 0.1]} />
         <meshStandardMaterial
           color="#22c55e"
@@ -861,20 +926,20 @@ const SkateStairsArena: React.FC = () => {
         />
       </mesh>
 
-      {/* Measurement Guide Pillars: 1.80 m DROP & 4.20 m GAP */}
+      {/* Measurement Guide Pillars: DROP & GAP */}
       <group position={[-3.35, 0, 0]}>
-        {/* Vertical 1.80 m Drop Bar */}
-        <mesh position={[0, 0.9, 0]}>
-          <cylinderGeometry args={[0.035, 0.035, 1.8, 10]} />
+        {/* Vertical Drop Bar */}
+        <mesh position={[0, dropM * 0.5, 0]}>
+          <cylinderGeometry args={[0.035, 0.035, dropM, 10]} />
           <meshStandardMaterial
             color="#f59e0b"
             emissive="#f59e0b"
             emissiveIntensity={0.75}
           />
         </mesh>
-        {/* Horizontal 4.20 m Gap Bar */}
-        <mesh position={[0, 0.06, -2.1]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.035, 0.035, 4.2, 10]} />
+        {/* Horizontal Gap Bar */}
+        <mesh position={[0, 0.06, -gapM * 0.5]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.035, 0.035, gapM, 10]} />
           <meshStandardMaterial
             color="#38bdf8"
             emissive="#0ea5e9"
@@ -886,7 +951,10 @@ const SkateStairsArena: React.FC = () => {
   );
 };
 
-const SkatePlanetOllieArena: React.FC<{ planetId: PlanetId }> = ({ planetId }) => {
+const SkatePlanetOllieArena: React.FC<{
+  planetId: PlanetId;
+  targetHeightM: number;
+}> = ({ planetId, targetHeightM }) => {
   const groundColor =
     planetId === "moon"
       ? "#64748b"
@@ -896,6 +964,10 @@ const SkatePlanetOllieArena: React.FC<{ planetId: PlanetId }> = ({ planetId }) =
           ? "#a16207"
           : "#cbd5e1";
 
+  const railH = Math.max(0.25, targetHeightM);
+  const moonPeakM = clamp(railH * (9.81 / 1.62), 1.6, 5.2);
+  const poleH = Math.max(4.0, moonPeakM + 0.55);
+
   return (
     <group name="skate-planet-ollie-arena">
       {/* Plaza Floor */}
@@ -904,9 +976,9 @@ const SkatePlanetOllieArena: React.FC<{ planetId: PlanetId }> = ({ planetId }) =
         <meshStandardMaterial color={groundColor} roughness={0.88} />
       </mesh>
 
-      {/* Flatbar Handrail (0.54 m height at z = 0) */}
+      {/* Dynamic Flatbar Handrail (targetHeightM at z = 0) */}
       <group position={[0, 0, 0]}>
-        <mesh position={[0, 0.54, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <mesh position={[0, railH, 0]} rotation={[0, 0, Math.PI / 2]}>
           <cylinderGeometry args={[0.038, 0.038, 3.8, 14]} />
           <meshStandardMaterial
             color="#38bdf8"
@@ -917,21 +989,21 @@ const SkatePlanetOllieArena: React.FC<{ planetId: PlanetId }> = ({ planetId }) =
           />
         </mesh>
         {[-1.5, 1.5].map((xPos, idx) => (
-          <mesh key={idx} position={[xPos, 0.27, 0]}>
-            <cylinderGeometry args={[0.03, 0.03, 0.54, 10]} />
+          <mesh key={idx} position={[xPos, railH * 0.5, 0]}>
+            <cylinderGeometry args={[0.03, 0.03, railH, 10]} />
             <meshStandardMaterial color="#334155" metalness={0.75} roughness={0.3} />
           </mesh>
         ))}
       </group>
 
-      {/* Height Calibration Pole (0.54 m rail mark + 1.5 m + 3.27 m Moon peak mark!) */}
+      {/* Height Calibration Pole (dynamic rail height mark + 1.5 m + Moon peak mark!) */}
       <group position={[-2.4, 0, 0]}>
-        <mesh position={[0, 2.0, 0]}>
-          <cylinderGeometry args={[0.03, 0.03, 4.0, 10]} />
+        <mesh position={[0, poleH * 0.5, 0]}>
+          <cylinderGeometry args={[0.03, 0.03, poleH, 10]} />
           <meshStandardMaterial color="#e2e8f0" roughness={0.4} />
         </mesh>
-        {/* 0.54 m Earth Rail Marker */}
-        <mesh position={[0.25, 0.54, 0]}>
+        {/* Target Earth Rail Marker */}
+        <mesh position={[0.25, railH, 0]}>
           <boxGeometry args={[0.5, 0.04, 0.04]} />
           <meshStandardMaterial
             color="#10b981"
@@ -948,8 +1020,8 @@ const SkatePlanetOllieArena: React.FC<{ planetId: PlanetId }> = ({ planetId }) =
             emissiveIntensity={0.75}
           />
         </mesh>
-        {/* 3.27 m Moon Ollie Marker */}
-        <mesh position={[0.3, 3.27, 0]}>
+        {/* Moon Ollie Marker */}
+        <mesh position={[0.3, moonPeakM, 0]}>
           <boxGeometry args={[0.6, 0.045, 0.045]} />
           <meshStandardMaterial
             color="#a855f7"
@@ -998,13 +1070,21 @@ const AlpinePineTree: React.FC<{ position: [number, number, number]; scale?: num
   </group>
 );
 
-const SnowSweetSpotArena: React.FC = () => {
+const SnowSweetSpotArena: React.FC<{
+  angleDeg: number;
+  targetRangeM: number;
+}> = ({ angleDeg, targetRangeM }) => {
+  const angleRad = (clamp(angleDeg, 15, 48) * Math.PI) / 180;
+  const kickerRunZ = SNOW_KICKER_LIP_Y / Math.tan(angleRad);
+  const deckLen = Math.max(24, targetRangeM + 8.0);
+  const floorLen = Math.max(60, deckLen + 36);
+
   const kickerGeo = useMemo(() => {
     const shape = new THREE.Shape();
-    // 2D cross section in (z, y): ramp climbs from z=+4.15,y=0 to z=0,y=2.40 (30°)
+    // 2D cross section in (z, y): ramp climbs from z=+kickerRunZ,y=0 to z=0,y=SNOW_KICKER_LIP_Y
     shape.moveTo(0, 0);
-    shape.lineTo(4.157, 0);
-    shape.lineTo(0, 2.4);
+    shape.lineTo(kickerRunZ, 0);
+    shape.lineTo(0, SNOW_KICKER_LIP_Y);
     shape.closePath();
     const geo = new THREE.ExtrudeGeometry(shape, {
       depth: 6.4,
@@ -1014,7 +1094,7 @@ const SnowSweetSpotArena: React.FC = () => {
     geo.translate(0, 0, -3.2);
     geo.rotateY(-Math.PI / 2);
     return geo;
-  }, []);
+  }, [kickerRunZ]);
 
   useEffect(() => {
     return () => {
@@ -1022,20 +1102,23 @@ const SnowSweetSpotArena: React.FC = () => {
     };
   }, [kickerGeo]);
 
+  const mark1 = -targetRangeM / 3;
+  const mark2 = -(2 * targetRangeM) / 3;
+
   return (
     <group name="snow-sweet-spot-arena">
       {/* Expansive snowy valley floor */}
-      <mesh position={[0, -0.15, -10]} receiveShadow>
-        <boxGeometry args={[60, 0.3, 60]} />
+      <mesh position={[0, -0.15, -deckLen * 0.4]} receiveShadow>
+        <boxGeometry args={[66, 0.3, floorLen]} />
         <meshStandardMaterial color="#eef6ff" roughness={0.82} />
       </mesh>
 
-      {/* 30° Snow Kicker Ramp rising to lip (z = 0, y = 2.4 m) */}
+      {/* Dynamic Snow Kicker Ramp rising to lip (z = 0, y = 2.4 m) */}
       <mesh geometry={kickerGeo} position={[0, 0, 0]}>
         <meshStandardMaterial color="#ffffff" roughness={0.68} />
       </mesh>
       {/* Glowing lip stripe */}
-      <mesh position={[0, 2.42, 0]}>
+      <mesh position={[0, SNOW_KICKER_LIP_Y + 0.02, 0]}>
         <boxGeometry args={[6.4, 0.06, 0.14]} />
         <meshStandardMaterial
           color="#38bdf8"
@@ -1044,22 +1127,25 @@ const SnowSweetSpotArena: React.FC = () => {
         />
       </mesh>
 
-      {/* 18.0 m Level Tabletop Deck (y = 2.40 m, z = 0 to -24 m) */}
-      <mesh position={[0, 1.2, -12.0]}>
-        <boxGeometry args={[6.4, 2.4, 24.0]} />
+      {/* Dynamic Level Tabletop Deck (y = 2.40 m, z = 0 to -deckLen) */}
+      <mesh position={[0, SNOW_KICKER_LIP_Y * 0.5, -deckLen * 0.5]}>
+        <boxGeometry args={[6.4, SNOW_KICKER_LIP_Y, deckLen]} />
         <meshStandardMaterial color="#f1f5f9" roughness={0.78} />
       </mesh>
 
-      {/* Distance markers at 6m, 12m */}
-      {[-6, -12].map((zMark) => (
-        <mesh key={zMark} position={[0, 2.42, zMark]}>
+      {/* Distance markers at 1/3 and 2/3 of targetRangeM */}
+      {[mark1, mark2].map((zMark, idx) => (
+        <mesh key={idx} position={[0, SNOW_KICKER_LIP_Y + 0.02, zMark]}>
           <boxGeometry args={[6.2, 0.02, 0.1]} />
           <meshStandardMaterial color="#94a3b8" roughness={0.5} />
         </mesh>
       ))}
 
-      {/* Glowing Emerald SWEET SPOT Landing Zone centered at z = -18.0 m */}
-      <mesh position={[0, 2.425, -18.0]} rotation={[-Math.PI / 2, 0, 0]}>
+      {/* Glowing Emerald SWEET SPOT Landing Zone centered at z = -targetRangeM */}
+      <mesh
+        position={[0, SNOW_KICKER_LIP_Y + 0.025, -targetRangeM]}
+        rotation={[-Math.PI / 2, 0, 0]}
+      >
         <planeGeometry args={[6.2, 2.6]} />
         <meshStandardMaterial
           color="#10b981"
@@ -1071,7 +1157,7 @@ const SnowSweetSpotArena: React.FC = () => {
       </mesh>
       {/* Checkered Sweet Spot Flags */}
       {[-3.15, 3.15].map((xFlag, i) => (
-        <group key={i} position={[xFlag, 2.4, -18.0]}>
+        <group key={i} position={[xFlag, SNOW_KICKER_LIP_Y, -targetRangeM]}>
           <mesh position={[0, 1.1, 0]}>
             <cylinderGeometry args={[0.04, 0.04, 2.2, 8]} />
             <meshStandardMaterial color="#0f172a" />
@@ -1089,21 +1175,27 @@ const SnowSweetSpotArena: React.FC = () => {
 
       {/* Flanking Alpine Pine Trees */}
       <AlpinePineTree position={[-7.2, 0, -4]} scale={1.25} />
-      <AlpinePineTree position={[-8.5, 0, -14]} scale={1.45} />
-      <AlpinePineTree position={[7.4, 0, -8]} scale={1.3} />
-      <AlpinePineTree position={[8.6, 0, -19]} scale={1.5} />
+      <AlpinePineTree position={[-8.5, 0, -targetRangeM * 0.78]} scale={1.45} />
+      <AlpinePineTree position={[7.4, 0, -targetRangeM * 0.45]} scale={1.3} />
+      <AlpinePineTree position={[8.6, 0, -targetRangeM - 1.5]} scale={1.5} />
       <AlpinePineTree position={[-6.8, 0, 3]} scale={1.15} />
     </group>
   );
 };
 
-const SnowEnergyDropArena: React.FC<{ startDistanceM: number }> = ({
-  startDistanceM
-}) => {
+const SnowEnergyDropArena: React.FC<{
+  startDistanceM: number;
+  slopeDeg: number;
+  maxRampD: number;
+}> = ({ startDistanceM, slopeDeg, maxRampD }) => {
+  const slopeRad = (clamp(slopeDeg, 15, 45) * Math.PI) / 180;
+  const sinS = Math.sin(slopeRad);
+  const cosS = Math.cos(slopeRad);
+  const safeMaxD = Math.max(42, maxRampD);
+
   const rampGeo = useMemo(() => {
-    const maxD = 42;
-    const baseZ = maxD * COS30;
-    const topY = maxD * SIN30;
+    const baseZ = safeMaxD * cosS;
+    const topY = safeMaxD * sinS;
     const shape = new THREE.Shape();
     shape.moveTo(0, 0);
     shape.lineTo(baseZ, 0);
@@ -1116,7 +1208,7 @@ const SnowEnergyDropArena: React.FC<{ startDistanceM: number }> = ({
     geo.translate(0, 0, -3.5);
     geo.rotateY(-Math.PI / 2);
     return geo;
-  }, []);
+  }, [cosS, safeMaxD, sinS]);
 
   useEffect(() => {
     return () => {
@@ -1124,29 +1216,37 @@ const SnowEnergyDropArena: React.FC<{ startDistanceM: number }> = ({
     };
   }, [rampGeo]);
 
-  const gateD = clamp(startDistanceM, 5, 40);
-  const gateZ = gateD * COS30;
-  const gateY = gateD * SIN30;
+  const gateD = clamp(startDistanceM, 2, safeMaxD - 1);
+  const gateZ = gateD * cosS;
+  const gateY = gateD * sinS;
+
+  const markers = useMemo(() => {
+    const arr: number[] = [];
+    for (let d = 10; d < safeMaxD - 4; d += 10) {
+      arr.push(d);
+    }
+    return arr;
+  }, [safeMaxD]);
 
   return (
     <group name="snow-energy-drop-arena">
       {/* Snowy Alpine Floor */}
-      <mesh position={[0, -0.15, 10]} receiveShadow>
-        <boxGeometry args={[70, 0.3, 85]} />
+      <mesh position={[0, -0.15, safeMaxD * 0.25]} receiveShadow>
+        <boxGeometry args={[76, 0.3, Math.max(88, safeMaxD * 2 + 24)]} />
         <meshStandardMaterial color="#eef6ff" roughness={0.85} />
       </mesh>
 
-      {/* 30° Snow In-Run Ramp */}
+      {/* Dynamic Snow In-Run Ramp */}
       <mesh geometry={rampGeo}>
         <meshStandardMaterial color="#ffffff" roughness={0.65} />
       </mesh>
 
-      {/* Distance markers at 10m, 20m, 30m along slope */}
-      {[10, 20, 30].map((dMark) => (
+      {/* Distance markers every 10 m along dynamic slope */}
+      {markers.map((dMark) => (
         <mesh
           key={dMark}
-          position={[0, dMark * SIN30 + 0.04, dMark * COS30]}
-          rotation={[-DEG30, 0, 0]}
+          position={[0, dMark * sinS + 0.04, dMark * cosS]}
+          rotation={[-slopeRad, 0, 0]}
         >
           <boxGeometry args={[6.8, 0.04, 0.16]} />
           <meshStandardMaterial
@@ -1185,7 +1285,7 @@ const SnowEnergyDropArena: React.FC<{ startDistanceM: number }> = ({
         </mesh>
       </group>
 
-      {/* Speed Radar Lip Gate at z = 0, y = 0 (TARGET: 14.0 m/s) */}
+      {/* Speed Radar Lip Gate at z = 0, y = 0 */}
       <group position={[0, 0, 0]}>
         <mesh position={[0, 0.03, 0]}>
           <boxGeometry args={[7.2, 0.06, 0.25]} />
@@ -1229,10 +1329,20 @@ const SurfBarrelArena: React.FC<{
   periodSec: number;
   gravity: number;
   wavePhase: number;
-}> = ({ periodSec, gravity, wavePhase }) => {
+  beachSlope: number;
+  swellHeightM: number;
+  targetXi: number;
+}> = ({ periodSec, gravity, wavePhase, beachSlope, swellHeightM, targetXi }) => {
   const wave = useMemo(
-    () => computeAiryWavePhysics(2.0, periodSec, 2.0, 0.11, gravity),
-    [periodSec, gravity]
+    () =>
+      computeAiryWavePhysics(
+        swellHeightM,
+        periodSec,
+        Math.max(1.5, swellHeightM),
+        beachSlope,
+        gravity
+      ),
+    [swellHeightM, periodSec, beachSlope, gravity]
   );
 
   // Allocate wave PlaneGeometry once and deform vertices in-place (zero GPU buffer churn!)
@@ -1250,12 +1360,14 @@ const SurfBarrelArena: React.FC<{
     return { waveGeo: geo, baseXZ: coords };
   }, []);
 
+  const heightScale = clamp(swellHeightM / 2.0, 0.72, 1.48);
+
   useEffect(() => {
     const pos = waveGeo.attributes.position as THREE.BufferAttribute;
     const xi = wave.iribarrenNumber;
-    // Hollowness peaks nicely around plunging ξ = 1.1..2.4 (target 1.50!)
-    const hollowness = clamp((xi - 0.55) / 1.1, 0, 1.35);
-    const waveHeight = clamp(1.35 + hollowness * 1.45, 1.2, 3.2);
+    // Hollowness scales smoothly with Iribarren number relative to targetXi
+    const hollowness = clamp((xi - 0.55) / Math.max(0.6, targetXi - 0.4), 0, 1.35);
+    const waveHeight = clamp((1.35 + hollowness * 1.45) * heightScale, 1.0, 3.9);
 
     for (let i = 0; i < pos.count; i++) {
       const x = baseXZ[i * 2];
@@ -1284,7 +1396,7 @@ const SurfBarrelArena: React.FC<{
 
     pos.needsUpdate = true;
     waveGeo.computeVertexNormals();
-  }, [waveGeo, baseXZ, wave.iribarrenNumber, wavePhase]);
+  }, [waveGeo, baseXZ, wave.iribarrenNumber, wavePhase, heightScale, targetXi]);
 
   useEffect(() => {
     return () => {
@@ -1293,14 +1405,22 @@ const SurfBarrelArena: React.FC<{
   }, [waveGeo]);
 
   // Arching barrel lip cylinder when peeling/plunging
-  const curlAmount = clamp((wave.iribarrenNumber - 0.65) / 1.0, 0, 1.25);
-  const barrelRadius = clamp(0.85 + curlAmount * 0.8, 0.75, 1.75);
+  const curlAmount = clamp(
+    (wave.iribarrenNumber - 0.65) / Math.max(0.65, targetXi - 0.5),
+    0,
+    1.25
+  );
+  const barrelRadius = clamp((0.85 + curlAmount * 0.8) * heightScale, 0.7, 2.2);
   const arcAngle = clamp(curlAmount * Math.PI * 0.82, 0.08, Math.PI * 0.92);
+  const reefTiltRad = Math.atan(beachSlope);
 
   return (
     <group name="surf-hollow-barrel-arena">
-      {/* Shallow Reef Seabed Floor */}
-      <mesh position={[0, -0.5, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      {/* Shallow Reef Seabed Floor pitched by beachSlope tan(β) */}
+      <mesh
+        position={[0, -0.55, 0]}
+        rotation={[-Math.PI / 2 - reefTiltRad, 0, 0]}
+      >
         <planeGeometry args={[36, 36]} />
         <meshStandardMaterial color="#f5d08a" roughness={0.92} />
       </mesh>
@@ -1329,9 +1449,9 @@ const SurfBarrelArena: React.FC<{
         />
       </mesh>
 
-      {/* Curling Hollow Barrel Lip Hood (grows dramatically at ξ ≈ 1.50!) */}
+      {/* Curling Hollow Barrel Lip Hood */}
       {curlAmount > 0.12 && (
-        <group position={[0, 1.35 + curlAmount * 0.35, -1.65]}>
+        <group position={[0, (1.35 + curlAmount * 0.35) * heightScale, -1.65]}>
           <mesh rotation={[0, 0, Math.PI / 2]}>
             <cylinderGeometry
               args={[
@@ -1360,7 +1480,11 @@ const SurfBarrelArena: React.FC<{
 
       {/* Whitewater Foam Crest */}
       <mesh
-        position={[0, 1.45 + curlAmount * 1.15, -1.6 - curlAmount * 0.95]}
+        position={[
+          0,
+          (1.45 + curlAmount * 1.15) * heightScale,
+          -1.6 - curlAmount * 0.95
+        ]}
         rotation={[0, 0, Math.PI / 2]}
       >
         <capsuleGeometry args={[0.24 + curlAmount * 0.08, 14.5, 6, 12]} />
@@ -1444,15 +1568,22 @@ const SurfBuoyancyArena: React.FC = () => {
   );
 };
 
-const BikeCanyonDropStage: React.FC = () => {
-  // 35° steep red-clay catch-slope geometry: rises at z = -10 to y = BIKE_CATCH_LIP_Y (~5.60 m)
-  // and slopes down at 35° to y = 0 at z = -18.0 m!
+const BikeCanyonDropStage: React.FC<{
+  dropM: number;
+  gapM: number;
+  catchSlopeDeg: number;
+}> = ({ dropM, gapM, catchSlopeDeg }) => {
+  const { slopeRad, cosS, tanS, catchRun, catchLipY, cliffY } =
+    getBikeCanyonMetrics(dropM, gapM, catchSlopeDeg);
+
+  // Dynamic steep red-clay catch-slope geometry: rises at z = -gapM to y = catchLipY
+  // and slopes down at catchSlopeDeg to y = 0 at z = -(gapM + catchRun)!
   const catchSlopeGeo = useMemo(() => {
     const shape = new THREE.Shape();
     // Shape X maps to world +Z after rotateY(-Math.PI/2)
-    shape.moveTo(-18.0, 0);
-    shape.lineTo(-10.0, 0);
-    shape.lineTo(-10.0, BIKE_CATCH_LIP_Y);
+    shape.moveTo(-(gapM + catchRun), 0);
+    shape.lineTo(-gapM, 0);
+    shape.lineTo(-gapM, catchLipY);
     shape.closePath();
     const geo = new THREE.ExtrudeGeometry(shape, {
       depth: 7.4,
@@ -1461,7 +1592,7 @@ const BikeCanyonDropStage: React.FC = () => {
     geo.translate(0, 0, -3.7);
     geo.rotateY(-Math.PI / 2);
     return geo;
-  }, []);
+  }, [gapM, catchRun, catchLipY]);
 
   useEffect(() => {
     return () => {
@@ -1469,56 +1600,56 @@ const BikeCanyonDropStage: React.FC = () => {
     };
   }, [catchSlopeGeo]);
 
-  // Sweet-spot highlight overlay along the upper 4.6 m of the 35° catch-slope
+  // Sweet-spot highlight overlay along the upper 4.6 m of the catch-slope
   const sweetRunZ = 4.6;
-  const sweetLen = sweetRunZ / COS35;
-  const sweetMidZ = -10.0 - sweetRunZ * 0.5;
-  const sweetMidY = BIKE_CATCH_LIP_Y - sweetRunZ * 0.5 * TAN35;
+  const sweetLen = sweetRunZ / cosS;
+  const sweetMidZ = -gapM - sweetRunZ * 0.5;
+  const sweetMidY = catchLipY - sweetRunZ * 0.5 * tanS;
 
   return (
     <group name="bike-canyon-drop-stage">
       {/* Expansive Utah Red-Rock Desert Floor (y = 0) */}
-      <mesh position={[0, -0.2, -6.0]} receiveShadow>
-        <boxGeometry args={[95, 0.4, 95]} />
+      <mesh position={[0, -0.2, -gapM * 0.6]} receiveShadow>
+        <boxGeometry args={[95, 0.4, Math.max(95, gapM + 80)]} />
         <meshStandardMaterial color="#c96f44" roughness={0.92} />
       </mesh>
 
-      {/* Layered Terracotta Red-Rock Mesa Cliff (z = +0.4 .. +12.4, top y = BIKE_CLIFF_Y) */}
+      {/* Layered Terracotta Red-Rock Mesa Cliff (z = +0.4 .. +12.4, top y = cliffY) */}
       <group name="red-rock-mesa-cliff">
         {/* Base sandstone layer */}
-        <mesh position={[0, BIKE_CLIFF_Y * 0.25, 6.4]} receiveShadow>
-          <boxGeometry args={[12.8, BIKE_CLIFF_Y * 0.5, 12.0]} />
+        <mesh position={[0, cliffY * 0.25, 6.4]} receiveShadow>
+          <boxGeometry args={[12.8, cliffY * 0.5, 12.0]} />
           <meshStandardMaterial color="#9e3e22" roughness={0.92} />
         </mesh>
         {/* Mid terracotta strata */}
-        <mesh position={[0, BIKE_CLIFF_Y * 0.65, 6.5]} receiveShadow>
-          <boxGeometry args={[11.8, BIKE_CLIFF_Y * 0.3, 11.6]} />
+        <mesh position={[0, cliffY * 0.65, 6.5]} receiveShadow>
+          <boxGeometry args={[11.8, cliffY * 0.3, 11.6]} />
           <meshStandardMaterial color="#c2512c" roughness={0.88} />
         </mesh>
         {/* Upper sandstone caprock */}
-        <mesh position={[0, BIKE_CLIFF_Y * 0.89, 6.6]} receiveShadow>
-          <boxGeometry args={[11.0, BIKE_CLIFF_Y * 0.22, 11.2]} />
+        <mesh position={[0, cliffY * 0.89, 6.6]} receiveShadow>
+          <boxGeometry args={[11.0, cliffY * 0.22, 11.2]} />
           <meshStandardMaterial color="#d46a3e" roughness={0.85} />
         </mesh>
       </group>
 
-      {/* Sturdy Timber Wooden Rampage Sender Deck overhanging cliff lip (y = BIKE_CLIFF_Y, z = 0..+6.2) */}
+      {/* Sturdy Timber Wooden Rampage Sender Deck overhanging cliff lip (y = cliffY, z = 0..+6.2) */}
       <group name="wooden-rampage-deck">
         {/* Main cedar plank deck */}
-        <mesh position={[0, BIKE_CLIFF_Y - 0.14, 3.1]} receiveShadow>
+        <mesh position={[0, cliffY - 0.14, 3.1]} receiveShadow>
           <boxGeometry args={[4.6, 0.28, 6.2]} />
           <meshStandardMaterial color="#92542b" roughness={0.82} />
         </mesh>
         {/* Individual deck plank accents */}
         {[0.5, 1.3, 2.1, 2.9, 3.7, 4.5, 5.3].map((zPlank) => (
-          <mesh key={zPlank} position={[0, BIKE_CLIFF_Y - 0.005, zPlank]}>
+          <mesh key={zPlank} position={[0, cliffY - 0.005, zPlank]}>
             <boxGeometry args={[4.55, 0.025, 0.1]} />
             <meshStandardMaterial color="#6b3a1c" roughness={0.9} />
           </mesh>
         ))}
         {/* Side timber edge curbs */}
         {[-2.22, 2.22].map((xCurb, i) => (
-          <mesh key={i} position={[xCurb, BIKE_CLIFF_Y + 0.09, 3.1]}>
+          <mesh key={i} position={[xCurb, cliffY + 0.09, 3.1]}>
             <boxGeometry args={[0.16, 0.18, 6.2]} />
             <meshStandardMaterial color="#78350f" roughness={0.85} />
           </mesh>
@@ -1527,20 +1658,20 @@ const BikeCanyonDropStage: React.FC = () => {
         {[-1.7, 0, 1.7].map((xPost, i) => (
           <group key={i}>
             <mesh
-              position={[xPost, BIKE_CLIFF_Y - 1.35, 0.7]}
+              position={[xPost, cliffY - 1.35, 0.7]}
               rotation={[-0.52, 0, 0]}
             >
               <boxGeometry args={[0.24, 2.9, 0.24]} />
               <meshStandardMaterial color="#78350f" roughness={0.88} />
             </mesh>
-            <mesh position={[xPost, BIKE_CLIFF_Y - 0.35, 0.2]}>
+            <mesh position={[xPost, cliffY - 0.35, 0.2]}>
               <boxGeometry args={[0.26, 0.26, 1.6]} />
               <meshStandardMaterial color="#713f12" roughness={0.88} />
             </mesh>
           </group>
         ))}
         {/* Glowing Amber Lip Marker at exact z = 0 takeoff edge */}
-        <mesh position={[0, BIKE_CLIFF_Y + 0.02, 0.04]}>
+        <mesh position={[0, cliffY + 0.02, 0.04]}>
           <boxGeometry args={[4.64, 0.06, 0.14]} />
           <meshStandardMaterial
             color="#facc15"
@@ -1551,12 +1682,24 @@ const BikeCanyonDropStage: React.FC = () => {
         </mesh>
       </group>
 
-      {/* Open 10.0 m Red-Rock Canyon Gap (z = 0..-10) with Desert Boulders */}
+      {/* Open Dynamic Red-Rock Canyon Gap (z = 0..-gapM) with Desert Boulders */}
       {[
-        { pos: [-2.6, 0.55, -2.8] as [number, number, number], s: [1.5, 1.1, 1.3] as [number, number, number] },
-        { pos: [2.9, 0.7, -5.2] as [number, number, number], s: [1.9, 1.4, 1.6] as [number, number, number] },
-        { pos: [-1.2, 0.45, -7.1] as [number, number, number], s: [1.3, 0.9, 1.2] as [number, number, number] },
-        { pos: [1.8, 0.5, -8.5] as [number, number, number], s: [1.4, 1.0, 1.1] as [number, number, number] }
+        {
+          pos: [-2.6, 0.55, -gapM * 0.28] as [number, number, number],
+          s: [1.5, 1.1, 1.3] as [number, number, number]
+        },
+        {
+          pos: [2.9, 0.7, -gapM * 0.52] as [number, number, number],
+          s: [1.9, 1.4, 1.6] as [number, number, number]
+        },
+        {
+          pos: [-1.2, 0.45, -gapM * 0.71] as [number, number, number],
+          s: [1.3, 0.9, 1.2] as [number, number, number]
+        },
+        {
+          pos: [1.8, 0.5, -gapM * 0.85] as [number, number, number],
+          s: [1.4, 1.0, 1.1] as [number, number, number]
+        }
       ].map((b, idx) => (
         <mesh key={idx} position={b.pos} rotation={[0.2 * idx, 0.6 * idx, 0.15]}>
           <dodecahedronGeometry args={[0.85, 0]} />
@@ -1564,23 +1707,23 @@ const BikeCanyonDropStage: React.FC = () => {
         </mesh>
       ))}
 
-      {/* Steep 35° Red-Clay Catch-Slope Landing Ramp (z = -10..-18, lip y = BIKE_CATCH_LIP_Y) */}
+      {/* Steep Red-Clay Catch-Slope Landing Ramp (z = -gapM..-(gapM+catchRun), lip y = catchLipY) */}
       <mesh geometry={catchSlopeGeo} receiveShadow>
         <meshStandardMaterial color="#b94b2b" roughness={0.86} />
       </mesh>
 
       {/* Canyon Escarpment Red-Rock Buttress flanking the catch-slope lip */}
       {[-4.3, 4.3].map((xWall, i) => (
-        <mesh key={i} position={[xWall, BIKE_CATCH_LIP_Y * 0.46, -12.6]}>
-          <boxGeometry args={[1.4, BIKE_CATCH_LIP_Y * 0.92, 5.6]} />
+        <mesh key={i} position={[xWall, catchLipY * 0.46, -gapM - 2.6]}>
+          <boxGeometry args={[1.4, catchLipY * 0.92, 5.6]} />
           <meshStandardMaterial color="#9c3c20" roughness={0.92} />
         </mesh>
       ))}
 
-      {/* Bright Green Sweet-Spot Target Zone Flush on the 35° Catch-Slope */}
+      {/* Bright Green Sweet-Spot Target Zone Flush on the Dynamic Catch-Slope */}
       <mesh
         position={[0, sweetMidY + 0.04, sweetMidZ]}
-        rotation={[-Math.PI / 2 - DEG35, 0, 0]}
+        rotation={[-Math.PI / 2 - slopeRad, 0, 0]}
       >
         <planeGeometry args={[6.2, sweetLen]} />
         <meshStandardMaterial
@@ -1593,8 +1736,8 @@ const BikeCanyonDropStage: React.FC = () => {
         />
       </mesh>
 
-      {/* Glowing Green 10.0 m Lip Clearance Threshold Bar */}
-      <mesh position={[0, BIKE_CATCH_LIP_Y + 0.04, -10.02]}>
+      {/* Glowing Green Lip Clearance Threshold Bar at z = -gapM */}
+      <mesh position={[0, catchLipY + 0.04, -gapM - 0.02]}>
         <boxGeometry args={[7.4, 0.09, 0.16]} />
         <meshStandardMaterial
           color="#22c55e"
@@ -1605,7 +1748,7 @@ const BikeCanyonDropStage: React.FC = () => {
 
       {/* Twin Green Sweet-Spot Rampage Target Flags */}
       {[-3.45, 3.45].map((xFlag, i) => (
-        <group key={i} position={[xFlag, BIKE_CATCH_LIP_Y, -10.1]}>
+        <group key={i} position={[xFlag, catchLipY, -gapM - 0.1]}>
           <mesh position={[0, 1.35, 0]}>
             <cylinderGeometry args={[0.045, 0.045, 2.7, 8]} />
             <meshStandardMaterial color="#0f172a" />
@@ -1621,20 +1764,20 @@ const BikeCanyonDropStage: React.FC = () => {
         </group>
       ))}
 
-      {/* Measurement Guide Bars: 8.0 m DROP (amber) & 10.0 m CANYON GAP (sky blue) */}
+      {/* Measurement Guide Bars: DROP (amber) & CANYON GAP (sky blue) */}
       <group position={[-4.4, 0, 0]}>
-        {/* Vertical 8.0 m Drop Bar (from catch lip y=5.60 to cliff deck y=13.60) */}
-        <mesh position={[0, BIKE_CATCH_LIP_Y + 4.0, 0]}>
-          <cylinderGeometry args={[0.055, 0.055, 8.0, 10]} />
+        {/* Vertical Drop Bar (from catch lip y=catchLipY to cliff deck y=cliffY) */}
+        <mesh position={[0, catchLipY + dropM * 0.5, 0]}>
+          <cylinderGeometry args={[0.055, 0.055, dropM, 10]} />
           <meshStandardMaterial
             color="#f59e0b"
             emissive="#f59e0b"
             emissiveIntensity={0.85}
           />
         </mesh>
-        {/* Horizontal 10.0 m Canyon Gap Bar (at catch lip height y=5.60, z = 0..-10) */}
-        <mesh position={[0, BIKE_CATCH_LIP_Y, -5.0]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.055, 0.055, 10.0, 10]} />
+        {/* Horizontal Canyon Gap Bar (at catch lip height y=catchLipY, z = 0..-gapM) */}
+        <mesh position={[0, catchLipY, -gapM * 0.5]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.055, 0.055, gapM, 10]} />
           <meshStandardMaterial
             color="#38bdf8"
             emissive="#0ea5e9"
@@ -1644,19 +1787,19 @@ const BikeCanyonDropStage: React.FC = () => {
       </group>
 
       {/* Background Utah Red-Rock Buttes for Epic Desert Scale */}
-      <mesh position={[-22, 6.5, -18]}>
+      <mesh position={[-22, 6.5, -gapM - 8]}>
         <boxGeometry args={[12, 13, 14]} />
         <meshStandardMaterial color="#b85332" roughness={0.94} />
       </mesh>
-      <mesh position={[-22, 14.5, -18]}>
+      <mesh position={[-22, 14.5, -gapM - 8]}>
         <boxGeometry args={[8.5, 3.2, 9.5]} />
         <meshStandardMaterial color="#d4724a" roughness={0.9} />
       </mesh>
-      <mesh position={[24, 5.5, -14]}>
+      <mesh position={[24, 5.5, -gapM - 4]}>
         <boxGeometry args={[14, 11, 16]} />
         <meshStandardMaterial color="#a94729" roughness={0.94} />
       </mesh>
-      <mesh position={[24, 12.2, -14]}>
+      <mesh position={[24, 12.2, -gapM - 4]}>
         <boxGeometry args={[9.5, 2.8, 10.5]} />
         <meshStandardMaterial color="#cc643b" roughness={0.9} />
       </mesh>
@@ -1689,6 +1832,7 @@ interface SimRuntime {
   liveMetrics: { label: string; value: string }[];
   replayNormalized: number;
   isScrubbing: boolean;
+  lastChallenge: ChallengeSpec;
   lastChallengeId: ChallengeId;
   lastSendNonce: number;
   lastResetNonce: number;
@@ -1737,6 +1881,7 @@ const LabSceneContent: React.FC = () => {
     liveMetrics: [],
     replayNormalized: 0,
     isScrubbing: false,
+    lastChallenge: cfg.challenge,
     lastChallengeId: cfg.challengeId,
     lastSendNonce: cfg.sendNonce,
     lastResetNonce: cfg.resetNonce,
@@ -1801,7 +1946,9 @@ const LabSceneContent: React.FC = () => {
       const replay = replayRef.current;
       const planet = PLANET_PRESETS[nextCfg.planetId];
       const g = planet.gravityMs2;
-      const massKg = getMassForChallenge(nextCfg.challengeId);
+      const ch = nextCfg.challenge;
+      const p = ch.params;
+      const massKg = getMassForChallenge(ch);
 
       replay.clear();
       reg.clear(massKg);
@@ -1822,13 +1969,17 @@ const LabSceneContent: React.FC = () => {
       const previewVal = nextCfg.userValue;
       switch (nextCfg.challengeId) {
         case "skate-10-stair-gap": {
+          const dropM = p.dropM ?? 1.8;
+          const gapM = p.gapM ?? 4.2;
+          const stairCount = Math.max(4, Math.round(p.stairCount ?? 10));
           const pred = predictTrajectory(
-            { x: 0, y: 1.8, z: 0 },
+            { x: 0, y: dropM, z: 0 },
             { x: 0, y: 0, z: -previewVal },
             g,
             {
-              surfaceHeightFn: (_x, z) => stairSurfaceY(z),
-              massKg: 60,
+              surfaceHeightFn: (_x, z) =>
+                stairSurfaceY(z, dropM, gapM, stairCount),
+              massKg,
               dragAreaCdA: 0.35,
               airDensity: planet.rhoKgM3,
               dragEnabled: previewDrag
@@ -1838,14 +1989,14 @@ const LabSceneContent: React.FC = () => {
           break;
         }
         case "skate-planet-ollie": {
-          const launchVy = previewVal / 60;
+          const launchVy = previewVal / massKg;
           const pred = predictTrajectory(
             { x: 0, y: 0, z: 0.95 },
             { x: 0, y: launchVy, z: -3.4 },
             g,
             {
               surfaceHeightFn: () => 0,
-              massKg: 60,
+              massKg,
               dragAreaCdA: 0.35,
               airDensity: planet.rhoKgM3,
               dragEnabled: previewDrag
@@ -1855,13 +2006,17 @@ const LabSceneContent: React.FC = () => {
           break;
         }
         case "snow-park-sweet-spot": {
+          const angleDeg = p.angleDeg ?? 30;
+          const angleRad = (angleDeg * Math.PI) / 180;
+          const sinA = Math.sin(angleRad);
+          const cosA = Math.cos(angleRad);
           const pred = predictTrajectory(
-            { x: 0, y: 2.4, z: 0 },
-            { x: 0, y: previewVal * SIN30, z: -previewVal * COS30 },
+            { x: 0, y: SNOW_KICKER_LIP_Y, z: 0 },
+            { x: 0, y: previewVal * sinA, z: -previewVal * cosA },
             g,
             {
-              surfaceHeightFn: () => 2.4,
-              massKg: 70,
+              surfaceHeightFn: () => SNOW_KICKER_LIP_Y,
+              massKg,
               dragAreaCdA: 0.42,
               airDensity: planet.rhoKgM3,
               dragEnabled: previewDrag
@@ -1871,24 +2026,34 @@ const LabSceneContent: React.FC = () => {
           break;
         }
         case "snow-energy-drop": {
-          const d = clamp(previewVal, 5, 40);
+          const slopeDeg = p.slopeDeg ?? 30;
+          const slopeRad = (slopeDeg * Math.PI) / 180;
+          const sinS = Math.sin(slopeRad);
+          const cosS = Math.cos(slopeRad);
+          const maxRampD = Math.max(42, Math.ceil(ch.max + 4));
+          const d = clamp(previewVal, 2, maxRampD - 1);
           const pts: Vec3[] = [];
           for (let i = 0; i <= 24; i++) {
             const frac = i / 24;
             const distRem = d * (1 - frac);
-            pts.push({ x: 0, y: distRem * SIN30, z: distRem * COS30 });
+            pts.push({ x: 0, y: distRem * sinS, z: distRem * cosS });
           }
           sim.predictedPoints = pts;
           break;
         }
         case "bike-canyon-drop": {
+          const dropM = p.dropM ?? 8.0;
+          const gapM = p.gapM ?? 10.0;
+          const catchSlopeDeg = p.catchSlopeDeg ?? 35;
+          const { cliffY } = getBikeCanyonMetrics(dropM, gapM, catchSlopeDeg);
           const pred = predictTrajectory(
-            { x: 0, y: BIKE_CLIFF_Y, z: 0 },
+            { x: 0, y: cliffY, z: 0 },
             { x: 0, y: 0, z: -previewVal },
             g,
             {
-              surfaceHeightFn: (_x, z) => canyonSurfaceY(z),
-              massKg: 88,
+              surfaceHeightFn: (_x, z) =>
+                canyonSurfaceY(z, dropM, gapM, catchSlopeDeg),
+              massKg,
               dragAreaCdA: 0.55,
               airDensity: planet.rhoKgM3,
               dragEnabled: previewDrag
@@ -1904,7 +2069,7 @@ const LabSceneContent: React.FC = () => {
 
       sim.body.massKg = massKg;
       sim.body.airDensity = planet.rhoKgM3;
-      const activeSport = CHALLENGES[nextCfg.challengeId].sport;
+      const activeSport = ch.sport;
       sim.body.dragAreaCdA =
         activeSport === "bike" ? 0.55 : activeSport === "snow" ? 0.42 : 0.35;
       sim.body.vx = 0;
@@ -1918,49 +2083,65 @@ const LabSceneContent: React.FC = () => {
       let pitch = 0;
 
       switch (nextCfg.challengeId) {
-        case "skate-10-stair-gap":
-          startY = 1.8;
+        case "skate-10-stair-gap": {
+          const dropM = p.dropM ?? 1.8;
+          const gapM = p.gapM ?? 4.2;
+          startY = dropM;
           startZ = 3.2;
           refY = 0;
           computeInclinedPlaneForces(massKg, g, { x: 0, y: 1, z: 0 }, 0, 0, 0, reg);
           sim.liveMetrics = [
-            { label: "Drop Δy", value: "1.80 m" },
-            { label: "Gap Δz", value: "4.20 m" }
+            { label: "Drop Δy", value: `${dropM.toFixed(2)} m` },
+            { label: "Gap Δz", value: `${gapM.toFixed(2)} m` }
           ];
           break;
+        }
 
-        case "skate-planet-ollie":
+        case "skate-planet-ollie": {
+          const targetHeightM = p.targetHeightM ?? 0.54;
           startY = 0;
           startZ = 2.4;
           refY = 0;
           computeInclinedPlaneForces(massKg, g, { x: 0, y: 1, z: 0 }, 0, 0, 0, reg);
           sim.liveMetrics = [
             { label: "Planet g", value: `${g.toFixed(2)} m/s²` },
-            { label: "Rail Height", value: "0.54 m" }
+            { label: "Rail Height", value: `${targetHeightM.toFixed(2)} m` }
           ];
           break;
+        }
 
-        case "snow-park-sweet-spot":
+        case "snow-park-sweet-spot": {
+          const angleDeg = p.angleDeg ?? 30;
+          const targetRangeM = p.targetRangeM ?? 18.0;
+          const angleRad = (angleDeg * Math.PI) / 180;
+          const kickerRunZ = SNOW_KICKER_LIP_Y / Math.tan(angleRad);
           startY = 0;
-          startZ = 4.15;
+          startZ = kickerRunZ;
           refY = 0;
           computeInclinedPlaneForces(massKg, g, { x: 0, y: 1, z: 0 }, 0, 0, 0, reg);
           sim.liveMetrics = [
-            { label: "Kicker Angle", value: "30°" },
-            { label: "Target Range", value: "18.0 m" }
+            { label: "Kicker Angle", value: `${angleDeg.toFixed(0)}°` },
+            { label: "Target Range", value: `${targetRangeM.toFixed(1)} m` }
           ];
           break;
+        }
 
         case "snow-energy-drop": {
-          const d = clamp(nextCfg.userValue, 5, 40);
-          startZ = d * COS30;
-          startY = d * SIN30;
-          pitch = -DEG30;
+          const slopeDeg = p.slopeDeg ?? 30;
+          const targetSpeedMs = p.targetSpeedMs ?? 14.0;
+          const slopeRad = (slopeDeg * Math.PI) / 180;
+          const sinS = Math.sin(slopeRad);
+          const cosS = Math.cos(slopeRad);
+          const maxRampD = Math.max(42, Math.ceil(ch.max + 4));
+          const d = clamp(nextCfg.userValue, 2, maxRampD - 1);
+          startZ = d * cosS;
+          startY = d * sinS;
+          pitch = -slopeRad;
           refY = 0;
           computeInclinedPlaneForces(
             massKg,
             g,
-            { x: 0, y: COS30, z: -SIN30 },
+            { x: 0, y: cosS, z: -sinS },
             0,
             0,
             0,
@@ -1968,15 +2149,24 @@ const LabSceneContent: React.FC = () => {
           );
           sim.liveMetrics = [
             { label: "Start Height", value: `${startY.toFixed(2)} m` },
-            { label: "Target Speed", value: "14.0 m/s" }
+            { label: "Target Speed", value: `${targetSpeedMs.toFixed(1)} m/s` }
           ];
           break;
         }
 
         case "surf-hollow-barrel": {
-          const wave = computeAiryWavePhysics(2.0, nextCfg.userValue, 2.0, 0.11, g);
+          const beachSlope = p.beachSlope ?? 0.11;
+          const swellHeightM = p.swellHeightM ?? 2.0;
+          const wave = computeAiryWavePhysics(
+            swellHeightM,
+            nextCfg.userValue,
+            Math.max(1.5, swellHeightM),
+            beachSlope,
+            g
+          );
+          const heightScale = clamp(swellHeightM / 2.0, 0.72, 1.48);
           startX = -3.8;
-          startY = 1.05;
+          startY = 1.05 * heightScale;
           startZ = -1.65;
           refY = 0;
           reg.addForce({
@@ -2009,13 +2199,15 @@ const LabSceneContent: React.FC = () => {
         }
 
         case "surf-buoyancy-catch": {
+          const targetSupportRatio = p.targetSupportRatio ?? 0.5;
+          const rho = p.seawaterDensityKgM3 ?? SEAWATER_DENSITY_KG_M3;
           const buoy = computeSurfboardBuoyancy(
             nextCfg.userValue,
             massKg,
-            SEAWATER_DENSITY_KG_M3,
+            rho,
             g
           );
-          startY = clamp((buoy.supportRatio - 0.5) * 0.72, -0.38, 0.35);
+          startY = clamp((buoy.supportRatio - targetSupportRatio) * 0.72, -0.38, 0.35);
           startZ = 0.6;
           refY = -0.5;
           reg.addForce({
@@ -2036,7 +2228,7 @@ const LabSceneContent: React.FC = () => {
             fz: 0,
             massKg,
             formula: "F_B = ρ·V·g",
-            substituted: `F_B = 1025 × ${buoy.volumeM3.toFixed(4)} × ${g.toFixed(2)} = ${buoy.buoyantForceN.toFixed(1)} N`
+            substituted: `F_B = ${rho.toFixed(0)} × ${buoy.volumeM3.toFixed(4)} × ${g.toFixed(2)} = ${buoy.buoyantForceN.toFixed(1)} N`
           });
           sim.liveMetrics = [
             { label: "Support %", value: `${buoy.supportPercent.toFixed(1)}%` },
@@ -2047,14 +2239,22 @@ const LabSceneContent: React.FC = () => {
         }
 
         case "bike-canyon-drop": {
-          startY = BIKE_CLIFF_Y;
+          const dropM = p.dropM ?? 8.0;
+          const gapM = p.gapM ?? 10.0;
+          const catchSlopeDeg = p.catchSlopeDeg ?? 35;
+          const { cliffY, catchLipY } = getBikeCanyonMetrics(
+            dropM,
+            gapM,
+            catchSlopeDeg
+          );
+          startY = cliffY;
           startZ = 4.2;
-          refY = BIKE_CATCH_LIP_Y;
+          refY = catchLipY;
           computeInclinedPlaneForces(massKg, g, { x: 0, y: 1, z: 0 }, 0, 0, 0, reg);
           sim.liveMetrics = [
-            { label: "Drop Δy", value: "8.0 m" },
-            { label: "Canyon Gap", value: "10.0 m" },
-            { label: "Catch Slope", value: "35°" }
+            { label: "Drop Δy", value: `${dropM.toFixed(1)} m` },
+            { label: "Canyon Gap", value: `${gapM.toFixed(1)} m` },
+            { label: "Catch Slope", value: `${catchSlopeDeg.toFixed(0)}°` }
           ];
           break;
         }
@@ -2107,6 +2307,9 @@ const LabSceneContent: React.FC = () => {
       const g = planet.gravityMs2;
       const dragEnabled = nextCfg.fidelity === "arcade";
       const val = nextCfg.userValue;
+      const ch = nextCfg.challenge;
+      const p = ch.params;
+      const massKg = getMassForChallenge(ch);
 
       sim.status = "running";
       sim.simTime = 0;
@@ -2114,15 +2317,19 @@ const LabSceneContent: React.FC = () => {
 
       switch (nextCfg.challengeId) {
         case "skate-10-stair-gap": {
+          const dropM = p.dropM ?? 1.8;
+          const gapM = p.gapM ?? 4.2;
+          const stairCount = Math.max(4, Math.round(p.stairCount ?? 10));
           sim.phase = "approach";
           sim.body.vz = -val;
           const pred = predictTrajectory(
-            { x: 0, y: 1.8, z: 0 },
+            { x: 0, y: dropM, z: 0 },
             { x: 0, y: 0, z: -val },
             g,
             {
-              surfaceHeightFn: (_x, z) => stairSurfaceY(z),
-              massKg: 60,
+              surfaceHeightFn: (_x, z) =>
+                stairSurfaceY(z, dropM, gapM, stairCount),
+              massKg,
               dragAreaCdA: 0.35,
               airDensity: planet.rhoKgM3,
               dragEnabled
@@ -2135,14 +2342,14 @@ const LabSceneContent: React.FC = () => {
         case "skate-planet-ollie": {
           sim.phase = "approach";
           sim.body.vz = -3.4;
-          const launchVy = val / 60;
+          const launchVy = val / massKg;
           const pred = predictTrajectory(
             { x: 0, y: 0, z: 0.95 },
             { x: 0, y: launchVy, z: -3.4 },
             g,
             {
               surfaceHeightFn: () => 0,
-              massKg: 60,
+              massKg,
               dragAreaCdA: 0.35,
               airDensity: planet.rhoKgM3,
               dragEnabled
@@ -2153,16 +2360,20 @@ const LabSceneContent: React.FC = () => {
         }
 
         case "snow-park-sweet-spot": {
+          const angleDeg = p.angleDeg ?? 30;
+          const angleRad = (angleDeg * Math.PI) / 180;
+          const sinA = Math.sin(angleRad);
+          const cosA = Math.cos(angleRad);
           sim.phase = "approach";
-          sim.body.vz = -val * COS30;
-          sim.body.vy = val * SIN30;
+          sim.body.vz = -val * cosA;
+          sim.body.vy = val * sinA;
           const pred = predictTrajectory(
-            { x: 0, y: 2.4, z: 0 },
-            { x: 0, y: val * SIN30, z: -val * COS30 },
+            { x: 0, y: SNOW_KICKER_LIP_Y, z: 0 },
+            { x: 0, y: val * sinA, z: -val * cosA },
             g,
             {
-              surfaceHeightFn: () => 2.4,
-              massKg: 70,
+              surfaceHeightFn: () => SNOW_KICKER_LIP_Y,
+              massKg,
               dragAreaCdA: 0.42,
               airDensity: planet.rhoKgM3,
               dragEnabled
@@ -2173,15 +2384,20 @@ const LabSceneContent: React.FC = () => {
         }
 
         case "snow-energy-drop": {
+          const slopeDeg = p.slopeDeg ?? 30;
+          const slopeRad = (slopeDeg * Math.PI) / 180;
+          const sinS = Math.sin(slopeRad);
+          const cosS = Math.cos(slopeRad);
+          const maxRampD = Math.max(42, Math.ceil(ch.max + 4));
           sim.phase = "approach";
-          const d = clamp(val, 5, 40);
-          sim.body.z = d * COS30;
-          sim.body.y = d * SIN30;
+          const d = clamp(val, 2, maxRampD - 1);
+          sim.body.z = d * cosS;
+          sim.body.y = d * sinS;
           sim.body.vz = 0;
           sim.body.vy = 0;
           energy.reset({ referenceY: 0 });
           energy.update({
-            massKg: 70,
+            massKg,
             speedMs: 0,
             heightY: sim.body.y,
             gravityMs2: g
@@ -2190,9 +2406,11 @@ const LabSceneContent: React.FC = () => {
         }
 
         case "surf-hollow-barrel": {
+          const swellHeightM = p.swellHeightM ?? 2.0;
+          const heightScale = clamp(swellHeightM / 2.0, 0.72, 1.48);
           sim.phase = "carve";
           sim.body.x = -5.2;
-          sim.body.y = 1.45;
+          sim.body.y = 1.45 * heightScale;
           sim.body.z = -1.65;
           break;
         }
@@ -2208,15 +2426,20 @@ const LabSceneContent: React.FC = () => {
         }
 
         case "bike-canyon-drop": {
+          const dropM = p.dropM ?? 8.0;
+          const gapM = p.gapM ?? 10.0;
+          const catchSlopeDeg = p.catchSlopeDeg ?? 35;
+          const { cliffY } = getBikeCanyonMetrics(dropM, gapM, catchSlopeDeg);
           sim.phase = "approach";
           sim.body.vz = -val;
           const pred = predictTrajectory(
-            { x: 0, y: BIKE_CLIFF_Y, z: 0 },
+            { x: 0, y: cliffY, z: 0 },
             { x: 0, y: 0, z: -val },
             g,
             {
-              surfaceHeightFn: (_x, z) => canyonSurfaceY(z),
-              massKg: 88,
+              surfaceHeightFn: (_x, z) =>
+                canyonSurfaceY(z, dropM, gapM, catchSlopeDeg),
+              massKg,
               dragAreaCdA: 0.55,
               airDensity: planet.rhoKgM3,
               dragEnabled
@@ -2238,10 +2461,18 @@ const LabSceneContent: React.FC = () => {
 
     if (cfg.challengeId !== sim.lastChallengeId) {
       sim.lastChallengeId = cfg.challengeId;
+      sim.lastChallenge = cfg.challenge;
       sim.lastSendNonce = cfg.sendNonce;
       sim.lastResetNonce = cfg.resetNonce;
       sim.lastScrubNonce = cfg.scrubNonce;
       resetSimulation(cfg, true);
+      return;
+    }
+
+    if (cfg.challenge !== sim.lastChallenge) {
+      sim.lastChallenge = cfg.challenge;
+      sim.lastResetNonce = cfg.resetNonce;
+      resetSimulation(cfg, false);
       return;
     }
 
@@ -2307,6 +2538,8 @@ const LabSceneContent: React.FC = () => {
       const planet = PLANET_PRESETS[currentCfg.planetId];
       const g = planet.gravityMs2;
       const dragEnabled = currentCfg.fidelity === "arcade";
+      const ch = currentCfg.challenge;
+      const p = ch.params;
       const massKg = sim.body.massKg;
       const workOut = { dragWorkJ: 0 };
 
@@ -2316,9 +2549,13 @@ const LabSceneContent: React.FC = () => {
         sim.phaseTimer += dt;
 
         // ------------------------------------------------------------------
-        // 1. SKATE 10-STAIR GAP
+        // 1. SKATE STAIR GAP
         // ------------------------------------------------------------------
         if (currentCfg.challengeId === "skate-10-stair-gap") {
+          const dropM = p.dropM ?? 1.8;
+          const gapM = p.gapM ?? 4.2;
+          const stairCount = Math.max(4, Math.round(p.stairCount ?? 10));
+          const tread = gapM / stairCount;
           const v0 = currentCfg.userValue;
           if (sim.phase === "approach") {
             computeInclinedPlaneForces(
@@ -2331,7 +2568,7 @@ const LabSceneContent: React.FC = () => {
               reg
             );
             sim.body.z -= v0 * dt;
-            sim.body.y = 1.8;
+            sim.body.y = dropM;
             sim.body.vz = -v0;
             sim.body.vy = 0;
             sim.pose.wheelSpin -= v0 * dt * 14;
@@ -2345,7 +2582,7 @@ const LabSceneContent: React.FC = () => {
             if (workOut.dragWorkJ !== 0) {
               energy.recordWork("drag", workOut.dragWorkJ, 0, 0, 1, 0, 0);
             }
-            const groundY = stairSurfaceY(sim.body.z);
+            const groundY = stairSurfaceY(sim.body.z, dropM, gapM, stairCount);
             sim.pose.pitch = clamp(sim.body.vy * 0.045, -0.35, 0.25);
 
             if (sim.body.y <= groundY) {
@@ -2357,26 +2594,29 @@ const LabSceneContent: React.FC = () => {
               sim.pose.pitch = 0;
 
               const distM = -sim.landingZ;
-              const cleared = distM >= 4.2;
-              const evaluation = CHALLENGES["skate-10-stair-gap"].evaluateForTier(
+              const cleared = distM >= gapM;
+              const evaluation = ch.evaluateForTier(
                 currentCfg.userValue,
                 currentCfg.learningTier
               );
-              const clippedStep = Math.min(10, Math.max(1, Math.ceil(distM / 0.42)));
+              const clippedStep = Math.min(
+                stairCount,
+                Math.max(1, Math.ceil(distM / tread))
+              );
 
               sim.outcome = {
                 challengeId: "skate-10-stair-gap",
                 evaluation,
                 headline: cleared
-                  ? `Landed at ${distM.toFixed(2)} m — Cleared the 4.20 m 10-Stair Gap!`
-                  : `Clipped Step ${clippedStep} at ${distM.toFixed(2)} m (short by ${(4.2 - distM).toFixed(2)} m)`,
+                  ? `Landed at ${distM.toFixed(2)} m — Cleared the ${gapM.toFixed(2)} m ${stairCount}-Stair Gap!`
+                  : `Clipped Step ${clippedStep} at ${distM.toFixed(2)} m (short by ${(gapM - distM).toFixed(2)} m)`,
                 detail: evaluation.feedback,
                 metricLabel: "Horizontal Jump",
                 metricValue: `${distM.toFixed(2)} m`
               };
             }
           } else if (sim.phase === "landed") {
-            const cleared = -sim.landingZ >= 4.2;
+            const cleared = -sim.landingZ >= gapM;
             const mu = cleared ? 0.08 : 0.65;
             const plane = computeInclinedPlaneForces(
               massKg,
@@ -2390,7 +2630,7 @@ const LabSceneContent: React.FC = () => {
             sim.body.vz += plane.az * dt;
             if (sim.body.vz > -0.15) sim.body.vz = 0;
             sim.body.z += sim.body.vz * dt;
-            sim.body.y = stairSurfaceY(sim.body.z);
+            sim.body.y = stairSurfaceY(sim.body.z, dropM, gapM, stairCount);
             sim.pose.wheelSpin += sim.body.vz * dt * 14;
             if (!cleared) {
               sim.pose.roll = Math.sin(sim.phaseTimer * 18) * 0.25;
@@ -2402,7 +2642,7 @@ const LabSceneContent: React.FC = () => {
 
           sim.liveMetrics = [
             { label: "Horizontal Dist", value: `${Math.max(0, -sim.body.z).toFixed(2)} m` },
-            { label: "Clear Target", value: "4.20 m" }
+            { label: "Clear Target", value: `${gapM.toFixed(2)} m` }
           ];
         }
 
@@ -2410,6 +2650,7 @@ const LabSceneContent: React.FC = () => {
         // 2. SKATE PLANET OLLIE
         // ------------------------------------------------------------------
         else if (currentCfg.challengeId === "skate-planet-ollie") {
+          const targetHeightM = p.targetHeightM ?? 0.54;
           const J = currentCfg.userValue;
           if (sim.phase === "approach") {
             computeInclinedPlaneForces(
@@ -2475,17 +2716,16 @@ const LabSceneContent: React.FC = () => {
               sim.pose.airborne = false;
               sim.pose.pitch = 0;
 
-              const sol = solvePlanetOllie(currentCfg.planetId, massKg, 0.54);
-              const tierSpec =
-                CHALLENGES["skate-planet-ollie"].guidedByTier[
-                  currentCfg.learningTier
-                ];
+              const sol = solvePlanetOllie(
+                currentCfg.planetId,
+                massKg,
+                targetHeightM
+              );
+              const earthSol = solvePlanetOllie("earth", massKg, targetHeightM);
+              const tierSpec = ch.guidedByTier[currentCfg.learningTier];
               const evaluation =
                 currentCfg.planetId === "earth"
-                  ? CHALLENGES["skate-planet-ollie"].evaluateForTier(
-                      J,
-                      currentCfg.learningTier
-                    )
+                  ? ch.evaluateForTier(J, currentCfg.learningTier)
                   : buildDynamicEvaluation(
                       J,
                       sol.requiredImpulseNs,
@@ -2494,18 +2734,21 @@ const LabSceneContent: React.FC = () => {
                       "N·s",
                       tierSpec
                     );
-              const clearedRail = sim.apexY >= 0.535;
-              const earthCompareH = computeOllieHeight(195.3 / massKg, g);
+              const clearedRail = sim.apexY >= targetHeightM - 0.005;
+              const earthCompareH = computeOllieHeight(
+                earthSol.requiredImpulseNs / massKg,
+                g
+              );
 
               sim.outcome = {
                 challengeId: "skate-planet-ollie",
                 evaluation,
                 headline: clearedRail
-                  ? `Soared ${sim.apexY.toFixed(2)} m high on ${planet.label} — Cleared the 0.54 m Rail!`
-                  : `Reached ${sim.apexY.toFixed(2)} m — Clipped the 0.54 m Handrail`,
+                  ? `Soared ${sim.apexY.toFixed(2)} m high on ${planet.label} — Cleared the ${targetHeightM.toFixed(2)} m Rail!`
+                  : `Reached ${sim.apexY.toFixed(2)} m — Clipped the ${targetHeightM.toFixed(2)} m Handrail`,
                 detail:
                   currentCfg.planetId !== "earth"
-                    ? `${planet.label} (g=${g} m/s²): needs ${sol.requiredImpulseNs.toFixed(1)} N·s for 0.54 m, while Earth's 195.3 N·s pops ${earthCompareH.toFixed(2)} m!`
+                    ? `${planet.label} (g=${g} m/s²): needs ${sol.requiredImpulseNs.toFixed(1)} N·s for ${targetHeightM.toFixed(2)} m, while Earth's ${earthSol.requiredImpulseNs.toFixed(1)} N·s pops ${earthCompareH.toFixed(2)} m!`
                     : evaluation.feedback,
                 metricLabel: "Peak Ollie Height",
                 metricValue: `${sim.apexY.toFixed(2)} m`
@@ -2537,28 +2780,35 @@ const LabSceneContent: React.FC = () => {
         // 3. SNOW PARK SWEET SPOT
         // ------------------------------------------------------------------
         else if (currentCfg.challengeId === "snow-park-sweet-spot") {
+          const angleDeg = p.angleDeg ?? 30;
+          const targetRangeM = p.targetRangeM ?? 18.0;
+          const angleRad = (angleDeg * Math.PI) / 180;
+          const sinA = Math.sin(angleRad);
+          const cosA = Math.cos(angleRad);
+          const tanA = Math.tan(angleRad);
+          const kickerRunZ = SNOW_KICKER_LIP_Y / tanA;
           const v0 = currentCfg.userValue;
           if (sim.phase === "approach") {
-            const rampNormal = { x: 0, y: COS30, z: SIN30 };
+            const rampNormal = { x: 0, y: cosA, z: sinA };
             computeInclinedPlaneForces(
               massKg,
               g,
               rampNormal,
               0,
-              -v0 * COS30,
+              -v0 * cosA,
               0,
               reg
             );
-            sim.body.z -= v0 * COS30 * dt;
-            sim.body.y = Math.max(0, (4.157 - sim.body.z) * Math.tan(DEG30));
-            sim.body.vz = -v0 * COS30;
-            sim.body.vy = v0 * SIN30;
-            sim.pose.pitch = DEG30;
+            sim.body.z -= v0 * cosA * dt;
+            sim.body.y = Math.max(0, (kickerRunZ - sim.body.z) * tanA);
+            sim.body.vz = -v0 * cosA;
+            sim.body.vy = v0 * sinA;
+            sim.pose.pitch = angleRad;
             if (sim.body.z <= 0) {
               sim.body.z = 0;
-              sim.body.y = 2.4;
-              sim.body.vz = -v0 * COS30;
-              sim.body.vy = v0 * SIN30;
+              sim.body.y = SNOW_KICKER_LIP_Y;
+              sim.body.vz = -v0 * cosA;
+              sim.body.vy = v0 * sinA;
               sim.phase = "airborne";
               sim.pose.airborne = true;
             }
@@ -2574,8 +2824,8 @@ const LabSceneContent: React.FC = () => {
               0.55
             );
 
-            if (sim.body.y <= 2.4 && sim.body.vy < 0) {
-              sim.body.y = 2.4;
+            if (sim.body.y <= SNOW_KICKER_LIP_Y && sim.body.vy < 0) {
+              sim.body.y = SNOW_KICKER_LIP_Y;
               sim.landingZ = sim.body.z;
               sim.phase = "landed";
               sim.phaseTimer = 0;
@@ -2583,20 +2833,16 @@ const LabSceneContent: React.FC = () => {
               sim.pose.pitch = 0;
 
               const rangeM = -sim.landingZ;
-              const evaluation = CHALLENGES["snow-park-sweet-spot"].evaluateForTier(
-                v0,
-                currentCfg.learningTier
-              );
-              const diff = rangeM - 18.0;
+              const evaluation = ch.evaluateForTier(v0, currentCfg.learningTier);
+              const diff = rangeM - targetRangeM;
               sim.outcome = {
                 challengeId: "snow-park-sweet-spot",
                 evaluation,
-                headline:
-                  Math.abs(diff) <= 0.9
-                    ? `Stomped at ${rangeM.toFixed(2)} m — Right on the 18.0 m Sweet Spot!`
-                    : diff < 0
-                      ? `Knuckled at ${rangeM.toFixed(2)} m (${Math.abs(diff).toFixed(2)} m short of 18.0 m)`
-                      : `Overshot to ${rangeM.toFixed(2)} m (${diff.toFixed(2)} m past 18.0 m)`,
+                headline: evaluation.passed
+                  ? `Stomped at ${rangeM.toFixed(2)} m — Right on the ${targetRangeM.toFixed(1)} m Sweet Spot!`
+                  : diff < 0
+                    ? `Knuckled at ${rangeM.toFixed(2)} m (${Math.abs(diff).toFixed(2)} m short of ${targetRangeM.toFixed(1)} m)`
+                    : `Overshot to ${rangeM.toFixed(2)} m (${diff.toFixed(2)} m past ${targetRangeM.toFixed(1)} m)`,
                 detail: evaluation.feedback,
                 metricLabel: "Flight Range",
                 metricValue: `${rangeM.toFixed(2)} m`
@@ -2622,7 +2868,7 @@ const LabSceneContent: React.FC = () => {
 
           sim.liveMetrics = [
             { label: "Flight Range", value: `${Math.max(0, -sim.body.z).toFixed(2)} m` },
-            { label: "Sweet Spot", value: "18.0 m" }
+            { label: "Sweet Spot", value: `${targetRangeM.toFixed(1)} m` }
           ];
         }
 
@@ -2630,9 +2876,15 @@ const LabSceneContent: React.FC = () => {
         // 4. SNOW START-GATE ENERGY DROP
         // ------------------------------------------------------------------
         else if (currentCfg.challengeId === "snow-energy-drop") {
+          const slopeDeg = p.slopeDeg ?? 30;
+          const targetSpeedMs = p.targetSpeedMs ?? 14.0;
+          const slopeRad = (slopeDeg * Math.PI) / 180;
+          const sinS = Math.sin(slopeRad);
+          const cosS = Math.cos(slopeRad);
+          const tanS = Math.tan(slopeRad);
           const muK = currentCfg.fidelity === "textbook" ? 0 : 0.04;
           if (sim.phase === "approach") {
-            const slopeNormal = { x: 0, y: COS30, z: -SIN30 };
+            const slopeNormal = { x: 0, y: cosS, z: -sinS };
             const plane = computeInclinedPlaneForces(
               massKg,
               g,
@@ -2645,8 +2897,8 @@ const LabSceneContent: React.FC = () => {
             sim.body.vz += plane.az * dt;
             sim.body.vy += plane.ay * dt;
             sim.body.z += sim.body.vz * dt;
-            sim.body.y = Math.max(0, sim.body.z * Math.tan(DEG30));
-            sim.pose.pitch = -DEG30;
+            sim.body.y = Math.max(0, sim.body.z * tanS);
+            sim.pose.pitch = -slopeRad;
 
             // Record non-conservative friction work if Arcade friction is enabled
             if (plane.frictionN > 0) {
@@ -2673,20 +2925,19 @@ const LabSceneContent: React.FC = () => {
               sim.phaseTimer = 0;
               sim.pose.pitch = 0;
 
-              const evaluation = CHALLENGES["snow-energy-drop"].evaluateForTier(
+              const evaluation = ch.evaluateForTier(
                 currentCfg.userValue,
                 currentCfg.learningTier
               );
-              const diffV = sim.lipSpeedMs - 14.0;
+              const diffV = sim.lipSpeedMs - targetSpeedMs;
               sim.outcome = {
                 challengeId: "snow-energy-drop",
                 evaluation,
-                headline:
-                  Math.abs(diffV) <= 0.35
-                    ? `Hit the Lip at ${sim.lipSpeedMs.toFixed(2)} m/s — Target 14.0 m/s Nailed!`
-                    : diffV < 0
-                      ? `Lip Speed ${sim.lipSpeedMs.toFixed(2)} m/s — Too Slow (Target 14.0 m/s)`
-                      : `Lip Speed ${sim.lipSpeedMs.toFixed(2)} m/s — Too Fast (Target 14.0 m/s)`,
+                headline: evaluation.passed
+                  ? `Hit the Lip at ${sim.lipSpeedMs.toFixed(2)} m/s — Target ${targetSpeedMs.toFixed(1)} m/s Nailed!`
+                  : diffV < 0
+                    ? `Lip Speed ${sim.lipSpeedMs.toFixed(2)} m/s — Too Slow (Target ${targetSpeedMs.toFixed(1)} m/s)`
+                    : `Lip Speed ${sim.lipSpeedMs.toFixed(2)} m/s — Too Fast (Target ${targetSpeedMs.toFixed(1)} m/s)`,
                 detail: evaluation.feedback,
                 metricLabel: "Lip Speed",
                 metricValue: `${sim.lipSpeedMs.toFixed(2)} m/s`
@@ -2715,7 +2966,7 @@ const LabSceneContent: React.FC = () => {
               label: "Current Speed",
               value: `${Math.hypot(sim.body.vy, sim.body.vz).toFixed(2)} m/s`
             },
-            { label: "Target Lip v", value: "14.0 m/s" }
+            { label: "Target Lip v", value: `${targetSpeedMs.toFixed(1)} m/s` }
           ];
         }
 
@@ -2723,8 +2974,18 @@ const LabSceneContent: React.FC = () => {
         // 5. SURF HOLLOW BARREL
         // ------------------------------------------------------------------
         else if (currentCfg.challengeId === "surf-hollow-barrel") {
+          const beachSlope = p.beachSlope ?? 0.11;
+          const swellHeightM = p.swellHeightM ?? 2.0;
+          const targetXi = p.targetXi ?? 1.5;
+          const heightScale = clamp(swellHeightM / 2.0, 0.72, 1.48);
           const T = currentCfg.userValue;
-          const wave = computeAiryWavePhysics(2.0, T, 2.0, 0.11, g);
+          const wave = computeAiryWavePhysics(
+            swellHeightM,
+            T,
+            Math.max(1.5, swellHeightM),
+            beachSlope,
+            g
+          );
           const carveSpeed = clamp(wave.shallowSpeedMs * 1.15, 4.5, 11.5);
           const duration = 2.6;
           const u = clamp(sim.phaseTimer / duration, 0, 1);
@@ -2732,7 +2993,8 @@ const LabSceneContent: React.FC = () => {
           // Surfer carves smoothly along the turquoise wave face from x=-5.2 to x=+5.2
           const nextX = lerp(-5.2, 5.2, u);
           const carveOsc = Math.sin(u * Math.PI * 2);
-          const nextY = 1.05 + 0.45 * Math.sin(u * Math.PI) + 0.18 * carveOsc;
+          const nextY =
+            (1.05 + 0.45 * Math.sin(u * Math.PI) + 0.18 * carveOsc) * heightScale;
           const nextZ = -1.65 - 0.38 * Math.sin(u * Math.PI);
 
           sim.body.vx = (nextX - sim.body.x) / dt;
@@ -2817,17 +3079,14 @@ const LabSceneContent: React.FC = () => {
 
           if (sim.phaseTimer >= duration) {
             sim.status = "finished";
-            const evaluation = CHALLENGES["surf-hollow-barrel"].evaluateForTier(
-              T,
-              currentCfg.learningTier
-            );
+            const evaluation = ch.evaluateForTier(T, currentCfg.learningTier);
             sim.outcome = {
               challengeId: "surf-hollow-barrel",
               evaluation,
               headline:
                 wave.breakerType === "plunging" && evaluation.passed
                   ? `Hollow Plunging Barrel Dialed! (ξ = ${wave.iribarrenNumber.toFixed(2)}, L₀ = ${wave.deepWavelengthM.toFixed(0)} m)`
-                  : `Wave Classified as ${wave.breakerType.toUpperCase()} (ξ = ${wave.iribarrenNumber.toFixed(2)} vs target 1.50)`,
+                  : `Wave Classified as ${wave.breakerType.toUpperCase()} (ξ = ${wave.iribarrenNumber.toFixed(2)} vs target ${targetXi.toFixed(2)})`,
               detail: evaluation.feedback,
               metricLabel: "Iribarren ξ",
               metricValue: wave.iribarrenNumber.toFixed(2)
@@ -2839,14 +3098,16 @@ const LabSceneContent: React.FC = () => {
         // 6. SURF SHAPING ROOM BUOYANCY
         // ------------------------------------------------------------------
         else if (currentCfg.challengeId === "surf-buoyancy-catch") {
+          const targetSupportRatio = p.targetSupportRatio ?? 0.5;
+          const targetSupportPct = targetSupportRatio * 100;
+          const rho = p.seawaterDensityKgM3 ?? SEAWATER_DENSITY_KG_M3;
           const volumeL = currentCfg.userValue;
-          const buoy = computeSurfboardBuoyancy(
-            volumeL,
-            massKg,
-            SEAWATER_DENSITY_KG_M3,
-            g
+          const buoy = computeSurfboardBuoyancy(volumeL, massKg, rho, g);
+          const eqY = clamp(
+            (buoy.supportRatio - targetSupportRatio) * 0.72,
+            -0.38,
+            0.35
           );
-          const eqY = clamp((buoy.supportRatio - 0.5) * 0.72, -0.38, 0.35);
 
           // Damped Archimedes vertical oscillation around exact buoyant waterline
           const stiffness = 1550;
@@ -2885,7 +3146,7 @@ const LabSceneContent: React.FC = () => {
             fz: 0,
             massKg,
             formula: "F_B = ρ·V·g",
-            substituted: `F_B = 1025 × ${buoy.volumeM3.toFixed(4)} × ${g.toFixed(2)} = ${buoy.buoyantForceN.toFixed(1)} N`
+            substituted: `F_B = ${rho.toFixed(0)} × ${buoy.volumeM3.toFixed(4)} × ${g.toFixed(2)} = ${buoy.buoyantForceN.toFixed(1)} N`
           });
           if (Math.abs(dragFy) > 8 || Math.abs(dragFz) > 8) {
             reg.addForce({
@@ -2922,19 +3183,15 @@ const LabSceneContent: React.FC = () => {
 
           if (sim.phaseTimer >= 2.2) {
             sim.status = "finished";
-            const evaluation = CHALLENGES["surf-buoyancy-catch"].evaluateForTier(
-              volumeL,
-              currentCfg.learningTier
-            );
+            const evaluation = ch.evaluateForTier(volumeL, currentCfg.learningTier);
             sim.outcome = {
               challengeId: "surf-buoyancy-catch",
               evaluation,
-              headline:
-                buoy.supportPercent >= 49.0 && evaluation.passed
-                  ? `${volumeL.toFixed(2)} L Board Floats at ${buoy.supportPercent.toFixed(1)}% Support — Easy Wave Catch!`
-                  : buoy.supportPercent < 49.0
-                    ? `${volumeL.toFixed(2)} L Sinks Too Deep (${buoy.supportPercent.toFixed(1)}% < 50% target)`
-                    : `${volumeL.toFixed(2)} L Over-Buoyant (${buoy.supportPercent.toFixed(1)}% support — try closer to 34.15 L)`,
+              headline: evaluation.passed
+                ? `${volumeL.toFixed(2)} L Board Floats at ${buoy.supportPercent.toFixed(1)}% Support — Easy Wave Catch!`
+                : buoy.supportPercent < targetSupportPct
+                  ? `${volumeL.toFixed(2)} L Sinks Too Deep (${buoy.supportPercent.toFixed(1)}% < ${targetSupportPct.toFixed(0)}% target)`
+                  : `${volumeL.toFixed(2)} L Over-Buoyant (${buoy.supportPercent.toFixed(1)}% support — try closer to ${ch.exactAnswer.toFixed(2)} L)`,
               detail: evaluation.feedback,
               metricLabel: "Buoyant Support",
               metricValue: `${buoy.supportPercent.toFixed(1)}%`
@@ -2946,6 +3203,11 @@ const LabSceneContent: React.FC = () => {
         // 7. BIKE LAB: RAMPAGE CANYON DROP
         // ------------------------------------------------------------------
         else if (currentCfg.challengeId === "bike-canyon-drop") {
+          const dropM = p.dropM ?? 8.0;
+          const gapM = p.gapM ?? 10.0;
+          const catchSlopeDeg = p.catchSlopeDeg ?? 35;
+          const { slopeRad, sinS, cosS, catchRun, catchLipY, cliffY } =
+            getBikeCanyonMetrics(dropM, gapM, catchSlopeDeg);
           const v0 = currentCfg.userValue;
           if (sim.phase === "approach") {
             computeInclinedPlaneForces(
@@ -2958,7 +3220,7 @@ const LabSceneContent: React.FC = () => {
               reg
             );
             sim.body.z -= v0 * dt;
-            sim.body.y = BIKE_CLIFF_Y;
+            sim.body.y = cliffY;
             sim.body.vz = -v0;
             sim.body.vy = 0;
             sim.pose.wheelSpin -= v0 * dt * 3.1;
@@ -2976,15 +3238,15 @@ const LabSceneContent: React.FC = () => {
               energy.recordWork("drag", workOut.dragWorkJ, 0, 0, 1, 0, 0);
             }
 
-            // Record exact horizontal clearance when dropping through Δy = 8.0 m (y = BIKE_CATCH_LIP_Y)
+            // Record exact horizontal clearance when dropping through Δy = dropM (y = catchLipY)
             if (
               sim.dropCrossZ === null &&
-              prevY >= BIKE_CATCH_LIP_Y &&
-              sim.body.y <= BIKE_CATCH_LIP_Y
+              prevY >= catchLipY &&
+              sim.body.y <= catchLipY
             ) {
               const frac =
                 prevY > sim.body.y
-                  ? (prevY - BIKE_CATCH_LIP_Y) / (prevY - sim.body.y)
+                  ? (prevY - catchLipY) / (prevY - sim.body.y)
                   : 1;
               sim.dropCrossZ = lerp(prevZ, sim.body.z, clamp(frac, 0, 1));
             }
@@ -2998,14 +3260,19 @@ const LabSceneContent: React.FC = () => {
 
             // Detect canyon escarpment wall impact if coming up short right below the lip
             const hitWall =
-              prevZ > -10.0 &&
-              sim.body.z <= -9.9 &&
-              sim.body.y < BIKE_CATCH_LIP_Y - 0.15;
-            const groundY = canyonSurfaceY(sim.body.z);
+              prevZ > -gapM &&
+              sim.body.z <= -(gapM - 0.1) &&
+              sim.body.y < catchLipY - 0.15;
+            const groundY = canyonSurfaceY(
+              sim.body.z,
+              dropM,
+              gapM,
+              catchSlopeDeg
+            );
 
             if (hitWall || sim.body.y <= groundY) {
               if (hitWall) {
-                sim.body.z = -9.9;
+                sim.body.z = -(gapM - 0.1);
                 sim.body.vz = 0;
               } else {
                 sim.body.y = groundY;
@@ -3018,23 +3285,22 @@ const LabSceneContent: React.FC = () => {
               const distAtDropM =
                 sim.dropCrossZ !== null ? -sim.dropCrossZ : -sim.landingZ;
               const landedOnSlope =
-                !hitWall && sim.landingZ <= -9.95 && sim.landingZ >= -18.2;
+                !hitWall &&
+                sim.landingZ <= -(gapM - 0.05) &&
+                sim.landingZ >= -(gapM + catchRun + 0.2);
               const impactSpeedMs = Math.hypot(sim.body.vy, sim.body.vz);
 
-              const evaluation = CHALLENGES["bike-canyon-drop"].evaluateForTier(
-                v0,
-                currentCfg.learningTier
-              );
+              const evaluation = ch.evaluateForTier(v0, currentCfg.learningTier);
 
               if (landedOnSlope) {
-                // Project velocity smoothly along the 35° catch-slope tangent!
+                // Project velocity smoothly along the dynamic catch-slope tangent!
                 const tangentSpeed = Math.max(
                   2.5,
-                  -sim.body.vz * COS35 - sim.body.vy * SIN35
+                  -sim.body.vz * cosS - sim.body.vy * sinS
                 );
-                sim.body.vz = -tangentSpeed * COS35;
-                sim.body.vy = -tangentSpeed * SIN35;
-                sim.pose.pitch = -DEG35;
+                sim.body.vz = -tangentSpeed * cosS;
+                sim.body.vy = -tangentSpeed * sinS;
+                sim.pose.pitch = -slopeRad;
               } else {
                 sim.body.vy = 0;
                 sim.pose.pitch = 0;
@@ -3044,20 +3310,22 @@ const LabSceneContent: React.FC = () => {
                 challengeId: "bike-canyon-drop",
                 evaluation,
                 headline: evaluation.passed
-                  ? `Stomped the 35° Catch-Slope! Cleared ${distAtDropM.toFixed(2)} m at ${impactSpeedMs.toFixed(1)} m/s!`
-                  : distAtDropM < 10.0 || evaluation.direction === "too_low"
-                    ? `Short of the 10.0 m Canyon Lip (${distAtDropM.toFixed(2)} m — short by ${Math.max(0, 10.0 - distAtDropM).toFixed(2)} m)`
-                    : `Overshot the Sweet Spot (${distAtDropM.toFixed(2)} m — past the 35° catch-slope!)`,
+                  ? `Stomped the ${catchSlopeDeg.toFixed(0)}° Catch-Slope! Cleared ${distAtDropM.toFixed(2)} m at ${impactSpeedMs.toFixed(1)} m/s!`
+                  : distAtDropM < gapM || evaluation.direction === "too_low"
+                    ? `Short of the ${gapM.toFixed(1)} m Canyon Lip (${distAtDropM.toFixed(2)} m — short by ${Math.max(0, gapM - distAtDropM).toFixed(2)} m)`
+                    : `Overshot the Sweet Spot (${distAtDropM.toFixed(2)} m — past the ${catchSlopeDeg.toFixed(0)}° catch-slope!)`,
                 detail: evaluation.feedback,
                 metricLabel: "Canyon Clearance",
                 metricValue: `${distAtDropM.toFixed(2)} m`
               };
             }
           } else if (sim.phase === "landed") {
-            const onSlope = sim.body.z <= -9.95 && sim.body.z >= -18.0;
-            const pastSlope = sim.body.z < -18.0;
+            const onSlope =
+              sim.body.z <= -(gapM - 0.05) &&
+              sim.body.z >= -(gapM + catchRun);
+            const pastSlope = sim.body.z < -(gapM + catchRun);
             if (onSlope) {
-              const slopeNormal = { x: 0, y: COS35, z: -SIN35 };
+              const slopeNormal = { x: 0, y: cosS, z: -sinS };
               const plane = computeInclinedPlaneForces(
                 massKg,
                 g,
@@ -3070,8 +3338,13 @@ const LabSceneContent: React.FC = () => {
               sim.body.vz += plane.az * dt;
               sim.body.vy += plane.ay * dt;
               sim.body.z += sim.body.vz * dt;
-              sim.body.y = canyonSurfaceY(sim.body.z);
-              sim.pose.pitch = -DEG35;
+              sim.body.y = canyonSurfaceY(
+                sim.body.z,
+                dropM,
+                gapM,
+                catchSlopeDeg
+              );
+              sim.pose.pitch = -slopeRad;
               sim.pose.wheelSpin += sim.body.vz * dt * 3.1;
             } else {
               const mu = pastSlope ? 0.35 : 0.85;
@@ -3087,7 +3360,10 @@ const LabSceneContent: React.FC = () => {
               sim.body.vz += plane.az * dt;
               if (sim.body.vz > -0.15) sim.body.vz = 0;
               sim.body.z += sim.body.vz * dt;
-              sim.body.y = Math.max(0, canyonSurfaceY(sim.body.z));
+              sim.body.y = Math.max(
+                0,
+                canyonSurfaceY(sim.body.z, dropM, gapM, catchSlopeDeg)
+              );
               sim.pose.pitch = 0;
               sim.pose.wheelSpin += sim.body.vz * dt * 3.1;
               if (!pastSlope) {
@@ -3104,7 +3380,7 @@ const LabSceneContent: React.FC = () => {
               label: "Canyon Dist",
               value: `${Math.max(0, -sim.body.z).toFixed(2)} m`
             },
-            { label: "Clear Target", value: "10.0 m" },
+            { label: "Clear Target", value: `${gapM.toFixed(1)} m` },
             {
               label: "Vert Speed",
               value: `${Math.abs(sim.body.vy).toFixed(1)} m/s`
@@ -3190,7 +3466,8 @@ const LabSceneContent: React.FC = () => {
 
   const skyColor = getSkyColor(cfg.challengeId, cfg.planetId);
   const planet = PLANET_PRESETS[cfg.planetId];
-  const sport = CHALLENGES[cfg.challengeId].sport;
+  const sport = cfg.challenge.sport;
+  const chParams = cfg.challenge.params;
 
   const vectorAnchor = useMemo<Vec3>(
     () => ({
@@ -3218,24 +3495,51 @@ const LabSceneContent: React.FC = () => {
         color="#bae6fd"
       />
 
-      {/* Tailored 3D Arena for Active Challenge */}
-      {cfg.challengeId === "skate-10-stair-gap" && <SkateStairsArena />}
-      {cfg.challengeId === "skate-planet-ollie" && (
-        <SkatePlanetOllieArena planetId={cfg.planetId} />
+      {/* Tailored 3D Arena for Active Challenge (dynamically reshaped from challenge.params!) */}
+      {cfg.challengeId === "skate-10-stair-gap" && (
+        <SkateStairsArena
+          dropM={chParams.dropM ?? 1.8}
+          gapM={chParams.gapM ?? 4.2}
+          stairCount={Math.max(4, Math.round(chParams.stairCount ?? 10))}
+        />
       )}
-      {cfg.challengeId === "snow-park-sweet-spot" && <SnowSweetSpotArena />}
+      {cfg.challengeId === "skate-planet-ollie" && (
+        <SkatePlanetOllieArena
+          planetId={cfg.planetId}
+          targetHeightM={chParams.targetHeightM ?? 0.54}
+        />
+      )}
+      {cfg.challengeId === "snow-park-sweet-spot" && (
+        <SnowSweetSpotArena
+          angleDeg={chParams.angleDeg ?? 30}
+          targetRangeM={chParams.targetRangeM ?? 18.0}
+        />
+      )}
       {cfg.challengeId === "snow-energy-drop" && (
-        <SnowEnergyDropArena startDistanceM={cfg.userValue} />
+        <SnowEnergyDropArena
+          startDistanceM={cfg.userValue}
+          slopeDeg={chParams.slopeDeg ?? 30}
+          maxRampD={Math.max(42, Math.ceil(cfg.challenge.max + 4))}
+        />
       )}
       {cfg.challengeId === "surf-hollow-barrel" && (
         <SurfBarrelArena
           periodSec={cfg.userValue}
           gravity={planet.gravityMs2}
           wavePhase={renderFrame.pose.wavePhase}
+          beachSlope={chParams.beachSlope ?? 0.11}
+          swellHeightM={chParams.swellHeightM ?? 2.0}
+          targetXi={chParams.targetXi ?? 1.5}
         />
       )}
       {cfg.challengeId === "surf-buoyancy-catch" && <SurfBuoyancyArena />}
-      {cfg.challengeId === "bike-canyon-drop" && <BikeCanyonDropStage />}
+      {cfg.challengeId === "bike-canyon-drop" && (
+        <BikeCanyonDropStage
+          dropM={chParams.dropM ?? 8.0}
+          gapM={chParams.gapM ?? 10.0}
+          catchSlopeDeg={chParams.catchSlopeDeg ?? 35}
+        />
+      )}
 
       {/* Articulated Sport Rider */}
       {sport === "skate" && <SkaterRider pose={renderFrame.pose} />}
@@ -3336,6 +3640,7 @@ const StaticWebGPUCanvas = React.memo(function StaticWebGPUCanvas() {
 });
 
 export const LabScene: React.FC<LabSceneProps> = ({
+  challenge,
   challengeId,
   learningTier,
   userValue,
@@ -3351,6 +3656,8 @@ export const LabScene: React.FC<LabSceneProps> = ({
   onTelemetry,
   onSelectForce
 }) => {
+  const resolvedChallengeId = challengeId ?? challenge.id;
+
   // Bridge React props & callbacks into external store without re-rendering Canvas
   useEffect(() => {
     labStore.onTelemetry = onTelemetry;
@@ -3359,7 +3666,8 @@ export const LabScene: React.FC<LabSceneProps> = ({
 
   useEffect(() => {
     labStore.update({
-      challengeId,
+      challenge,
+      challengeId: resolvedChallengeId,
       learningTier,
       userValue,
       planetId,
@@ -3373,7 +3681,8 @@ export const LabScene: React.FC<LabSceneProps> = ({
       scrubNormalized
     });
   }, [
-    challengeId,
+    challenge,
+    resolvedChallengeId,
     learningTier,
     userValue,
     planetId,

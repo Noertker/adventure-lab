@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   LEARNING_TIERS,
   PLANET_PRESETS,
@@ -33,10 +33,15 @@ export interface SolveThenSendPanelProps {
   outcome: LabRunOutcome | null;
   streakCount: number;
   missCount: number;
+  masteryScore: number;
+  masteryStreak: number;
+  problemNumber: number;
   fullGameUrl: string;
   fullGameName: string;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
+  onUsedHint: () => void;
+  onNewProblem: () => void;
   onSendIt: () => void;
   onReset: () => void;
   onNextChallenge: () => void;
@@ -75,18 +80,20 @@ function getCompactFacts(
   const simple = tier === "elementary" || tier === "middle";
 
   switch (challenge.id) {
-    case "skate-10-stair-gap":
+    case "skate-10-stair-gap": {
+      const fallSec = Math.sqrt((2 * p.dropM) / planet.gravityMs2);
       return simple
         ? [
             { label: "Stair Drop", value: `${p.dropM.toFixed(1)} m` },
             { label: "Gap Across", value: `${p.gapM.toFixed(1)} m` },
-            { label: "Fall Time", value: "0.61 sec" }
+            { label: "Fall Time", value: `${fallSec.toFixed(2)} sec` }
           ]
         : [
             { label: "Drop Δy", value: `${p.dropM.toFixed(2)} m` },
             { label: "Gap Δz", value: `${p.gapM.toFixed(2)} m` },
             { label: "Gravity g", value: `${planet.gravityMs2.toFixed(2)} m/s²` }
           ];
+    }
     case "skate-planet-ollie":
       return [
         { label: simple ? "Skater Mass" : "Mass m", value: `${p.massKg.toFixed(0)} kg` },
@@ -117,18 +124,20 @@ function getCompactFacts(
         { label: simple ? "Seawater" : "Density ρ", value: `${p.seawaterDensityKgM3.toFixed(0)} kg/m³` },
         { label: "Float Goal", value: `${(p.targetSupportRatio * 100).toFixed(0)}%` }
       ];
-    case "bike-canyon-drop":
+    case "bike-canyon-drop": {
+      const airSec = Math.sqrt((2 * p.dropM) / planet.gravityMs2);
       return simple
         ? [
             { label: "Cliff Drop", value: `${p.dropM.toFixed(1)} m` },
             { label: "Canyon Gap", value: `${p.gapM.toFixed(1)} m` },
-            { label: "Air Time", value: "1.28 sec" }
+            { label: "Air Time", value: `${airSec.toFixed(2)} sec` }
           ]
         : [
             { label: "Drop Δy", value: `${p.dropM.toFixed(1)} m` },
             { label: "Gap Δz", value: `${p.gapM.toFixed(1)} m` },
             { label: "Catch Slope", value: `${p.catchSlopeDeg.toFixed(0)}°` }
           ];
+    }
   }
 }
 
@@ -144,10 +153,15 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
   outcome,
   streakCount,
   missCount,
+  masteryScore,
+  masteryStreak,
+  problemNumber,
   fullGameUrl,
   fullGameName,
   inspectorOpen,
   onToggleInspector,
+  onUsedHint,
+  onNewProblem,
   onSendIt,
   onReset,
   onNextChallenge
@@ -156,13 +170,19 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
   const [stage, setStage] = useState<1 | 2 | 3>(1);
   const [selectedChoiceIdx, setSelectedChoiceIdx] = useState<number | null>(null);
   const [showWorkedSolution, setShowWorkedSolution] = useState(false);
+  const prevChallengeIdRef = useRef<ChallengeId>(challenge.id);
 
-  // Reset to Stage 1 whenever opening a new experiment
+  // Switch experiment -> Stage 1; New Problem on same experiment -> jump straight to Stage 3!
   useEffect(() => {
-    setStage(1);
+    if (prevChallengeIdRef.current !== challenge.id) {
+      prevChallengeIdRef.current = challenge.id;
+      setStage(1);
+    } else if (problemNumber > 1) {
+      setStage(3);
+    }
     setSelectedChoiceIdx(null);
     setShowWorkedSolution(false);
-  }, [challenge.id]);
+  }, [challenge.id, problemNumber]);
 
   // Reset check & hint when changing tier, keeping current stage
   useEffect(() => {
@@ -307,18 +327,30 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
           })}
         </div>
 
-        <div className="wt-tier-row" role="group" aria-label="Math Level">
-          {LEARNING_TIERS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`wt-tier-chip ${t.id === learningTier ? "active" : ""}`}
-              onClick={() => onChangeTier(t.id)}
-              title={`${t.label} (${t.gradeBand})`}
-            >
-              {t.emoji} {TIER_SHORT_LABELS[t.id]}
-            </button>
-          ))}
+        <div className="wt-tier-mastery-row">
+          <div className="wt-tier-row" role="group" aria-label="Math Level">
+            {LEARNING_TIERS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`wt-tier-chip ${t.id === learningTier ? "active" : ""}`}
+                onClick={() => onChangeTier(t.id)}
+                title={`${t.label} (${t.gradeBand})`}
+              >
+                {t.emoji} {TIER_SHORT_LABELS[t.id]}
+              </button>
+            ))}
+          </div>
+          <div
+            className="wt-mastery-badge"
+            title={`Skill Mastery: ${masteryScore}/100${masteryStreak > 0 ? ` · ${masteryStreak} hint-free streak` : ""}`}
+          >
+            <span className="wt-mastery-label">Mastery</span>
+            <strong>{masteryScore}/100</strong>
+            {masteryStreak > 0 && (
+              <span className="wt-mastery-streak">🔥{masteryStreak}</span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -366,6 +398,14 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
                 >
                   ↺ Adjust &amp; Try Again
                 </button>
+                <button
+                  type="button"
+                  className="wt-btn wt-btn-ghost"
+                  onClick={onNewProblem}
+                  title="Generate a fresh math problem and reshape the 3D stunt"
+                >
+                  🎲 New Problem
+                </button>
                 {missCount >= 2 && prevTier && (
                   <button
                     type="button"
@@ -389,6 +429,14 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
                   onClick={onNextChallenge}
                 >
                   Next Experiment →
+                </button>
+                <button
+                  type="button"
+                  className="wt-btn wt-btn-ghost"
+                  onClick={onNewProblem}
+                  title="Generate a fresh math problem and reshape the 3D stunt"
+                >
+                  🎲 New Problem
                 </button>
                 {nextTier && (
                   <button
@@ -532,7 +580,19 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
       ) : (
         /* ── STAGE 3: UNMISTAKABLE MATH QUESTION -> TYPE OR DIAL & SEND IT! ── */
         <div className="wt-body">
-          <div className="wt-eyebrow">🧮 Step 3 · Solve the Math Problem</div>
+          <div className="wt-eyebrow-row">
+            <div className="wt-eyebrow">
+              🧮 Step 3 · Solve{problemNumber > 1 ? ` · Problem #${problemNumber}` : " the Math Problem"}
+            </div>
+            <button
+              type="button"
+              className="wt-mini-ghost-btn"
+              onClick={onNewProblem}
+              title="Generate a fresh math problem & reshape the 3D stunt"
+            >
+              🎲 New Problem
+            </button>
+          </div>
 
           {/* Bold Math Question Prompt */}
           <h3 className="wt-question">{guided.prompt}</h3>
@@ -646,7 +706,13 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
             <button
               type="button"
               className="wt-btn wt-btn-ghost"
-              onClick={() => setShowWorkedSolution((v) => !v)}
+              onClick={() => {
+                setShowWorkedSolution((v) => {
+                  const next = !v;
+                  if (next) onUsedHint();
+                  return next;
+                });
+              }}
             >
               {showWorkedSolution ? "Hide Hint" : "💡 Math Hint"}
             </button>

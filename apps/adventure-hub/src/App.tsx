@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CHALLENGES,
   CHALLENGE_LIST,
   DEFAULT_FIDELITY,
   LEARNING_TIERS,
   PLANET_LIST,
+  generateDynamicChallenge,
   getLearningTierMeta,
   type ChallengeId,
+  type ChallengeSpec,
   type ChallengeSport,
   type EnergySnapshot,
   type LearningTier,
@@ -19,6 +21,17 @@ import {
   type LabRunOutcome
 } from "./components/SolveThenSendPanel";
 import { LabScene, type LabTelemetry } from "./scene/LabScene";
+import {
+  ATLAS_URL,
+  addLocalExplorer,
+  getActiveExplorerId,
+  getMastery,
+  listExplorers,
+  recordAttempt,
+  setActiveExplorerId,
+  type ExplorerProfile,
+  type LabSkillMastery
+} from "./services/labMastery";
 
 type AppView = "hub" | "lab";
 
@@ -210,6 +223,28 @@ export const App: React.FC = () => {
   const [streakCount, setStreakCount] = useState(0);
   const [missCount, setMissCount] = useState(0);
   const lastProcessedOutcomeRef = useRef<LabRunOutcome | null>(null);
+  const lastRecordedSendNonceRef = useRef<number>(0);
+
+  // Roadschool Atlas Contract v1 — Local Explorer Profiles & Skill Mastery Mirror
+  const [explorers, setExplorers] = useState<ExplorerProfile[]>(() =>
+    listExplorers()
+  );
+  const [activeExplorerId, setActiveExplorerIdState] = useState<string>(() =>
+    getActiveExplorerId()
+  );
+  const [masteryList, setMasteryList] = useState<LabSkillMastery[]>(() =>
+    getMastery(getActiveExplorerId())
+  );
+  const [explorerMenuOpen, setExplorerMenuOpen] = useState(false);
+  const [newExplorerName, setNewExplorerName] = useState("");
+  const explorerMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Dynamic Parametric Problem Generator state
+  // problemSeed === 0 => canonical CHALLENGES[challengeId]; > 0 => generateDynamicChallenge(...)
+  const [problemSeed, setProblemSeed] = useState<number>(0);
+  const [seedMastery, setSeedMastery] = useState<number>(0);
+  const [problemNumber, setProblemNumber] = useState<number>(1);
+  const [usedHint, setUsedHint] = useState<boolean>(false);
 
   const [guesses, setGuesses] = useState<Record<ChallengeId, number>>(() => {
     const map = {} as Record<ChallengeId, number>;
@@ -236,10 +271,99 @@ export const App: React.FC = () => {
 
   const [telemetry, setTelemetry] = useState<LabTelemetry>(INITIAL_TELEMETRY);
 
-  const activeChallenge = CHALLENGES[challengeId];
+  const masteryBySkillId = useMemo(() => {
+    const map = new Map<string, LabSkillMastery>();
+    for (const m of masteryList) {
+      map.set(m.skill_id, m);
+    }
+    return map;
+  }, [masteryList]);
+
+  const activeExplorer = useMemo(
+    () => explorers.find((e) => e.id === activeExplorerId) ?? explorers[0],
+    [explorers, activeExplorerId]
+  );
+
+  const activeChallenge: ChallengeSpec = useMemo(() => {
+    if (problemSeed === 0) {
+      return CHALLENGES[challengeId];
+    }
+    return generateDynamicChallenge(
+      challengeId,
+      learningTier,
+      seedMastery,
+      problemSeed
+    );
+  }, [challengeId, learningTier, problemSeed, seedMastery]);
+
+  const currentSkillMastery = masteryBySkillId.get(activeChallenge.skillId);
+  const currentMasteryScore = currentSkillMastery?.mastery_score ?? 0;
+  const currentMasteryStreak = currentSkillMastery?.streak ?? 0;
+
   const currentGuess = guesses[challengeId];
   const activeTierMeta = getLearningTierMeta(learningTier);
   const activeFullGame = SPORT_FULL_GAME[activeChallenge.sport];
+
+  // Keep refs synced for telemetry callback (avoids re-binding LabScene callback every render)
+  const activeChallengeRef = useRef<ChallengeSpec>(activeChallenge);
+  const activeExplorerIdRef = useRef<string>(activeExplorerId);
+  const learningTierRef = useRef<LearningTier>(learningTier);
+  const usedHintRef = useRef<boolean>(usedHint);
+  const sendNonceRef = useRef<number>(sendNonce);
+  const planetIdRef = useRef<PlanetId>(planetId);
+
+  useEffect(() => {
+    activeChallengeRef.current = activeChallenge;
+    activeExplorerIdRef.current = activeExplorerId;
+    learningTierRef.current = learningTier;
+    usedHintRef.current = usedHint;
+    sendNonceRef.current = sendNonce;
+    planetIdRef.current = planetId;
+  }, [
+    activeChallenge,
+    activeExplorerId,
+    learningTier,
+    usedHint,
+    sendNonce,
+    planetId
+  ]);
+
+  // Keep slider value inside activeChallenge's dynamic [min, max] if tier changes while on a generated problem
+  useEffect(() => {
+    setGuesses((prev) => {
+      const cur = prev[activeChallenge.id];
+      if (
+        !Number.isFinite(cur) ||
+        cur < activeChallenge.min ||
+        cur > activeChallenge.max
+      ) {
+        return { ...prev, [activeChallenge.id]: activeChallenge.defaultGuess };
+      }
+      return prev;
+    });
+  }, [activeChallenge]);
+
+  // Close explorer popover on outside click or Escape
+  useEffect(() => {
+    if (!explorerMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        explorerMenuRef.current &&
+        !explorerMenuRef.current.contains(e.target as Node)
+      ) {
+        setExplorerMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExplorerMenuOpen(false);
+    };
+    window.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [explorerMenuOpen]);
 
   useEffect(() => {
     try {
@@ -249,6 +373,28 @@ export const App: React.FC = () => {
     }
   }, [learningTier]);
 
+  const handleSwitchExplorer = useCallback((id: string) => {
+    setActiveExplorerId(id);
+    setActiveExplorerIdState(id);
+    setMasteryList(getMastery(id));
+    setExplorerMenuOpen(false);
+  }, []);
+
+  const handleAddExplorer = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      const trimmed = newExplorerName.trim();
+      if (!trimmed) return;
+      const created = addLocalExplorer(trimmed);
+      setExplorers(listExplorers());
+      setActiveExplorerIdState(created.id);
+      setMasteryList(getMastery(created.id));
+      setNewExplorerName("");
+      setExplorerMenuOpen(false);
+    },
+    [newExplorerName]
+  );
+
   const handleChangeTier = useCallback((tier: LearningTier) => {
     setLearningTier(tier);
     setMissCount(0);
@@ -257,9 +403,14 @@ export const App: React.FC = () => {
   const handleSelectChallenge = useCallback(
     (id: ChallengeId, preservePlanet = false) => {
       setChallengeId(id);
+      setProblemSeed(0);
+      setSeedMastery(0);
+      setProblemNumber(1);
+      setUsedHint(false);
       setMissCount(0);
       setFrozen(false);
       setSelectedForceId(null);
+      setGuesses((prev) => ({ ...prev, [id]: CHALLENGES[id].defaultGuess }));
       if (!preservePlanet && id !== "skate-planet-ollie") {
         setPlanetId("earth");
       }
@@ -267,6 +418,35 @@ export const App: React.FC = () => {
     },
     []
   );
+
+  const handleNewProblem = useCallback(() => {
+    const nextSeed =
+      problemSeed === 0
+        ? (Date.now() % 90000) + 1000
+        : problemSeed + 1 + (Date.now() % 97);
+    const snapshotMastery = currentMasteryScore;
+    const nextChallenge = generateDynamicChallenge(
+      challengeId,
+      learningTier,
+      snapshotMastery,
+      nextSeed
+    );
+    setProblemSeed(nextSeed);
+    setSeedMastery(snapshotMastery);
+    setProblemNumber((n) => n + 1);
+    setUsedHint(false);
+    setMissCount(0);
+    setFrozen(false);
+    setGuesses((prev) => ({
+      ...prev,
+      [challengeId]: nextChallenge.defaultGuess
+    }));
+    setResetNonce((n) => n + 1);
+  }, [challengeId, currentMasteryScore, learningTier, problemSeed]);
+
+  const handleUsedHint = useCallback(() => {
+    setUsedHint(true);
+  }, []);
 
   const handleGuessChange = useCallback(
     (val: number) => {
@@ -326,6 +506,38 @@ export const App: React.FC = () => {
           return prev;
         });
       }
+    }
+
+    // Record Contract v1 local mastery attempt once per completed simulation run (deduplicated per sendNonce!)
+    const currentSendNonce = sendNonceRef.current;
+    const ch = activeChallengeRef.current;
+    if (
+      next.status === "finished" &&
+      currentSendNonce > 0 &&
+      lastRecordedSendNonceRef.current !== currentSendNonce &&
+      outcome.challengeId === ch.id
+    ) {
+      lastRecordedSendNonceRef.current = currentSendNonce;
+      const ev = outcome.evaluation;
+      const explorerId = activeExplorerIdRef.current;
+      recordAttempt({
+        explorer_id: explorerId,
+        experiment_id: ch.experimentId,
+        skill_id: ch.skillId,
+        tier: learningTierRef.current,
+        params_json: {
+          ...ch.params,
+          ...(ch.id === "skate-planet-ollie"
+            ? { planetId: planetIdRef.current }
+            : {})
+        },
+        user_answer: String(ev.userValue),
+        exact_answer: String(ev.exactAnswer),
+        error_pct: ev.errorPct,
+        used_hint: usedHintRef.current,
+        passed: ev.passed
+      });
+      setMasteryList(getMastery(explorerId));
     }
   }, []);
 
@@ -412,126 +624,218 @@ export const App: React.FC = () => {
           </button>
         </nav>
 
-        {/* Right Controls: Clean minimal toolbar in Lab view, Star Counter + Lab CTA in Portal view */}
-        {view === "lab" ? (
-          <div className="stem-toolbar">
-            {/* Compact Experiment Switcher Dropdown (replaces giant 7-tab second row!) */}
-            <label className="planet-select-wrap" title="Switch 3D Experiment">
-              <span className="sr-only">Switch Experiment</span>
-              <select
-                className="planet-select challenge-dropdown"
-                value={challengeId}
-                onChange={(e) =>
-                  handleSelectChallenge(e.target.value as ChallengeId)
-                }
+        {/* Right Controls: Clean minimal toolbar in Lab view, Star Counter + Lab CTA in Portal view + Explorer Picker */}
+        <div className="top-bar-right">
+          {view === "lab" ? (
+            <div className="stem-toolbar">
+              {/* Compact Experiment Switcher Dropdown (replaces giant 7-tab second row!) */}
+              <label className="planet-select-wrap" title="Switch 3D Experiment">
+                <span className="sr-only">Switch Experiment</span>
+                <select
+                  className="planet-select challenge-dropdown"
+                  value={challengeId}
+                  onChange={(e) =>
+                    handleSelectChallenge(e.target.value as ChallengeId)
+                  }
+                >
+                  {CHALLENGE_LIST.map((c) => {
+                    const earned = bestStars[c.id] ?? 0;
+                    return (
+                      <option key={c.id} value={c.id}>
+                        {SPORT_ICON[c.sport]} {c.title}
+                        {earned > 0 ? ` (${"★".repeat(earned)})` : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+
+              <button
+                type="button"
+                className={`toolbar-pill ${vectorsVisible ? "on" : ""}`}
+                onClick={() => setVectorsVisible((v) => !v)}
+                title="Toggle 3D Force Arrows (V)"
               >
-                {CHALLENGE_LIST.map((c) => {
-                  const earned = bestStars[c.id] ?? 0;
-                  return (
-                    <option key={c.id} value={c.id}>
-                      {SPORT_ICON[c.sport]} {c.title}
-                      {earned > 0 ? ` (${"★".repeat(earned)})` : ""}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
+                <span className="pill-key">V</span> Force Arrows{" "}
+                <strong>{vectorsVisible ? "ON" : "OFF"}</strong>
+              </button>
 
-            <button
-              type="button"
-              className={`toolbar-pill ${vectorsVisible ? "on" : ""}`}
-              onClick={() => setVectorsVisible((v) => !v)}
-              title="Toggle 3D Force Arrows (V)"
-            >
-              <span className="pill-key">V</span> Force Arrows{" "}
-              <strong>{vectorsVisible ? "ON" : "OFF"}</strong>
-            </button>
+              <button
+                type="button"
+                className={`toolbar-pill ${inspectorOpen ? "on" : ""}`}
+                onClick={() => setInspectorOpen((o) => !o)}
+                title="Open Detailed Physics Inspector (Free-Body Diagram, Energy & Slow-Mo Replay)"
+              >
+                🔬 Inspector <strong>{inspectorOpen ? "ON" : "OFF"}</strong>
+              </button>
 
-            <button
-              type="button"
-              className={`toolbar-pill ${inspectorOpen ? "on" : ""}`}
-              onClick={() => setInspectorOpen((o) => !o)}
-              title="Open Detailed Physics Inspector (Free-Body Diagram, Energy & Slow-Mo Replay)"
-            >
-              🔬 Inspector <strong>{inspectorOpen ? "ON" : "OFF"}</strong>
-            </button>
-
-            {inspectorOpen && (
-              <>
-                <button
-                  type="button"
-                  className={`toolbar-pill ${frozen ? "frozen" : ""}`}
-                  onClick={handleToggleFreeze}
-                  title="Toggle Freeze-Frame Pause (T)"
-                >
-                  <span className="pill-key">T</span>{" "}
-                  {frozen ? "Frozen" : "Freeze"}
-                </button>
-
-                <div
-                  className="fidelity-switch"
-                  role="group"
-                  aria-label="Physics Fidelity"
-                >
+              {inspectorOpen && (
+                <>
                   <button
                     type="button"
-                    className={`fidelity-btn ${fidelity === "textbook" ? "active" : ""}`}
-                    onClick={() => setFidelity("textbook")}
-                    title="Idealized Textbook Physics"
+                    className={`toolbar-pill ${frozen ? "frozen" : ""}`}
+                    onClick={handleToggleFreeze}
+                    title="Toggle Freeze-Frame Pause (T)"
                   >
-                    Textbook
+                    <span className="pill-key">T</span>{" "}
+                    {frozen ? "Frozen" : "Freeze"}
                   </button>
-                  <button
-                    type="button"
-                    className={`fidelity-btn ${fidelity === "arcade" ? "active" : ""}`}
-                    onClick={() => setFidelity("arcade")}
-                    title="Real-World Drag & Friction"
+
+                  <div
+                    className="fidelity-switch"
+                    role="group"
+                    aria-label="Physics Fidelity"
                   >
-                    Real Drag
-                  </button>
+                    <button
+                      type="button"
+                      className={`fidelity-btn ${fidelity === "textbook" ? "active" : ""}`}
+                      onClick={() => setFidelity("textbook")}
+                      title="Idealized Textbook Physics"
+                    >
+                      Textbook
+                    </button>
+                    <button
+                      type="button"
+                      className={`fidelity-btn ${fidelity === "arcade" ? "active" : ""}`}
+                      onClick={() => setFidelity("arcade")}
+                      title="Real-World Drag & Friction"
+                    >
+                      Real Drag
+                    </button>
+                  </div>
+
+                  <label
+                    className="planet-select-wrap"
+                    title="Select Planetary Gravity"
+                  >
+                    <span className="sr-only">Planet Gravity</span>
+                    <select
+                      className="planet-select"
+                      value={planetId}
+                      onChange={(e) => setPlanetId(e.target.value as PlanetId)}
+                    >
+                      {PLANET_LIST.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.emoji} {p.label} ({p.gravityMs2.toFixed(2)} m/s²)
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="portal-header-actions">
+              <div
+                className="header-stars-pill"
+                title="STEM Experiment Stars Earned"
+              >
+                <span className="header-star-icon">★</span>
+                <strong>
+                  {totalStarsEarned} / {maxStars}
+                </strong>
+                <span>Lab Stars</span>
+              </div>
+              <button
+                type="button"
+                className="header-lab-cta"
+                onClick={() => setView("lab")}
+              >
+                🧪 Open 3D Lab →
+              </button>
+            </div>
+          )}
+
+          {/* Compact Roadschool Atlas Explorer Switcher Pill (visible in both Portal & Lab views!) */}
+          <div className="explorer-picker-wrap" ref={explorerMenuRef}>
+            <button
+              type="button"
+              className={`explorer-pill-btn ${explorerMenuOpen ? "open" : ""}`}
+              onClick={() => setExplorerMenuOpen((o) => !o)}
+              aria-expanded={explorerMenuOpen}
+              aria-haspopup="dialog"
+              title="Switch Explorer Profile"
+            >
+              <span aria-hidden="true">👤</span>
+              <span className="explorer-pill-name">
+                {activeExplorer?.name ?? "Explorer"}
+              </span>
+              <span className="explorer-pill-caret" aria-hidden="true">
+                ▾
+              </span>
+            </button>
+
+            {explorerMenuOpen && (
+              <div
+                className="explorer-popover"
+                role="dialog"
+                aria-label="Explorer Profile Switcher"
+              >
+                <div className="explorer-popover-head">
+                  <span>Explorers</span>
+                  <span className="explorer-mode-tag">Local Guest</span>
                 </div>
 
-                <label
-                  className="planet-select-wrap"
-                  title="Select Planetary Gravity"
-                >
-                  <span className="sr-only">Planet Gravity</span>
-                  <select
-                    className="planet-select"
-                    value={planetId}
-                    onChange={(e) => setPlanetId(e.target.value as PlanetId)}
+                <div className="explorer-list">
+                  {explorers.map((exp) => {
+                    const isActive = exp.id === activeExplorerId;
+                    return (
+                      <button
+                        key={exp.id}
+                        type="button"
+                        className={`explorer-row-btn ${isActive ? "active" : ""}`}
+                        onClick={() => handleSwitchExplorer(exp.id)}
+                      >
+                        <span className="explorer-row-avatar" aria-hidden="true">
+                          {exp.avatar}
+                        </span>
+                        <span className="explorer-row-name">{exp.name}</span>
+                        {isActive && (
+                          <span className="explorer-row-check" aria-hidden="true">
+                            ✓
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <form className="explorer-add-form" onSubmit={handleAddExplorer}>
+                  <input
+                    type="text"
+                    className="explorer-add-input"
+                    placeholder="+ Add Explorer name"
+                    maxLength={24}
+                    value={newExplorerName}
+                    onChange={(e) => setNewExplorerName(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="explorer-add-submit"
+                    disabled={!newExplorerName.trim()}
                   >
-                    {PLANET_LIST.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.emoji} {p.label} ({p.gravityMs2.toFixed(2)} m/s²)
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
+                    + Add
+                  </button>
+                </form>
+
+                <div className="explorer-popover-footer">
+                  <a
+                    href={ATLAS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="explorer-atlas-link"
+                  >
+                    🧭 Roadschool Atlas ↗
+                  </a>
+                  <p className="explorer-sync-note">
+                    Local Guest Mode · Cloud sync arrives with Roadschool Atlas
+                    DB migration
+                  </p>
+                </div>
+              </div>
             )}
           </div>
-        ) : (
-          <div className="portal-header-actions">
-            <div
-              className="header-stars-pill"
-              title="STEM Experiment Stars Earned"
-            >
-              <span className="header-star-icon">★</span>
-              <strong>
-                {totalStarsEarned} / {maxStars}
-              </strong>
-              <span>Lab Stars</span>
-            </div>
-            <button
-              type="button"
-              className="header-lab-cta"
-              onClick={() => setView("lab")}
-            >
-              🧪 Open 3D Lab →
-            </button>
-          </div>
-        )}
+        </div>
       </header>
 
       {/* Main Workspace Area — WebGPU Canvas stays mounted underneath to avoid context churn */}
@@ -539,6 +843,7 @@ export const App: React.FC = () => {
         {/* Full-Bleed 3D WebGPU Stage */}
         <div className="stage-container">
           <LabScene
+            challenge={activeChallenge}
             challengeId={challengeId}
             learningTier={learningTier}
             userValue={currentGuess}
@@ -570,10 +875,15 @@ export const App: React.FC = () => {
                 outcome={telemetry.outcome}
                 streakCount={streakCount}
                 missCount={missCount}
+                masteryScore={currentMasteryScore}
+                masteryStreak={currentMasteryStreak}
+                problemNumber={problemNumber}
                 fullGameUrl={activeFullGame.url}
                 fullGameName={activeFullGame.name}
                 inspectorOpen={inspectorOpen}
                 onToggleInspector={() => setInspectorOpen((o) => !o)}
+                onUsedHint={handleUsedHint}
+                onNewProblem={handleNewProblem}
                 onSendIt={handleSendIt}
                 onReset={handleReset}
                 onNextChallenge={handleNextChallenge}
@@ -853,6 +1163,7 @@ export const App: React.FC = () => {
                     {CHALLENGE_LIST.map((ch) => {
                       const stars = bestStars[ch.id] ?? 0;
                       const tierGuided = ch.guidedByTier[learningTier];
+                      const skillMastery = masteryBySkillId.get(ch.skillId);
                       return (
                         <article
                           key={ch.id}
@@ -892,6 +1203,36 @@ export const App: React.FC = () => {
                           <div className="experiment-formula">
                             <code>{tierGuided.formula}</code>
                           </div>
+
+                          {skillMastery && skillMastery.attempts > 0 && (
+                            <div className="exp-mastery-box">
+                              <div className="exp-mastery-head">
+                                <span className="exp-mastery-score">
+                                  Mastery{" "}
+                                  <strong>{skillMastery.mastery_score}/100</strong>
+                                </span>
+                                {skillMastery.streak > 0 && (
+                                  <span
+                                    className="exp-mastery-streak"
+                                    title="Consecutive hint-free passes"
+                                  >
+                                    🔥 {skillMastery.streak}
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                className="exp-mastery-track"
+                                aria-hidden="true"
+                              >
+                                <div
+                                  className="exp-mastery-fill"
+                                  style={{
+                                    width: `${Math.min(100, Math.max(4, skillMastery.mastery_score))}%`
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          )}
 
                           <button
                             type="button"
