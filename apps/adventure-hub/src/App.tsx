@@ -224,7 +224,8 @@ export const App: React.FC = () => {
 
   const [planetId, setPlanetId] = useState<PlanetId>("earth");
   const [fidelity, setFidelity] = useState<PhysicsFidelity>(DEFAULT_FIDELITY);
-  const [vectorsVisible, setVectorsVisible] = useState(true);
+  const [vectorsVisible, setVectorsVisible] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [frozen, setFrozen] = useState(false);
   const [selectedForceId, setSelectedForceId] = useState<string | null>(null);
 
@@ -411,71 +412,104 @@ export const App: React.FC = () => {
           </button>
         </nav>
 
-        {/* Right Controls: Full STEM Toolbar in Lab view, Star Counter + Lab CTA in Portal view */}
+        {/* Right Controls: Clean minimal toolbar in Lab view, Star Counter + Lab CTA in Portal view */}
         {view === "lab" ? (
           <div className="stem-toolbar">
+            {/* Compact Experiment Switcher Dropdown (replaces giant 7-tab second row!) */}
+            <label className="planet-select-wrap" title="Switch 3D Experiment">
+              <span className="sr-only">Switch Experiment</span>
+              <select
+                className="planet-select challenge-dropdown"
+                value={challengeId}
+                onChange={(e) =>
+                  handleSelectChallenge(e.target.value as ChallengeId)
+                }
+              >
+                {CHALLENGE_LIST.map((c) => {
+                  const earned = bestStars[c.id] ?? 0;
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {SPORT_ICON[c.sport]} {c.title}
+                      {earned > 0 ? ` (${"★".repeat(earned)})` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+
             <button
               type="button"
               className={`toolbar-pill ${vectorsVisible ? "on" : ""}`}
               onClick={() => setVectorsVisible((v) => !v)}
-              title="Toggle 3D Force Vectors (V)"
+              title="Toggle 3D Force Arrows (V)"
             >
-              <span className="pill-key">V</span> Vectors{" "}
+              <span className="pill-key">V</span> Force Arrows{" "}
               <strong>{vectorsVisible ? "ON" : "OFF"}</strong>
             </button>
 
             <button
               type="button"
-              className={`toolbar-pill ${frozen ? "frozen" : ""}`}
-              onClick={handleToggleFreeze}
-              title="Toggle Freeze-Frame Pause (T)"
+              className={`toolbar-pill ${inspectorOpen ? "on" : ""}`}
+              onClick={() => setInspectorOpen((o) => !o)}
+              title="Open Detailed Physics Inspector (Free-Body Diagram, Energy & Slow-Mo Replay)"
             >
-              <span className="pill-key">T</span>{" "}
-              {frozen ? "Frozen" : "Freeze"}
+              🔬 Inspector <strong>{inspectorOpen ? "ON" : "OFF"}</strong>
             </button>
 
-            {/* Textbook vs Arcade Fidelity Toggle */}
-            <div
-              className="fidelity-switch"
-              role="group"
-              aria-label="Physics Fidelity"
-            >
-              <button
-                type="button"
-                className={`fidelity-btn ${fidelity === "textbook" ? "active" : ""}`}
-                onClick={() => setFidelity("textbook")}
-                title="Idealized Textbook Physics (zero air drag / frictionless ramps)"
-              >
-                Textbook
-              </button>
-              <button
-                type="button"
-                className={`fidelity-btn ${fidelity === "arcade" ? "active" : ""}`}
-                onClick={() => setFidelity("arcade")}
-                title="Real-World Drag & Friction enabled"
-              >
-                Arcade
-              </button>
-            </div>
+            {inspectorOpen && (
+              <>
+                <button
+                  type="button"
+                  className={`toolbar-pill ${frozen ? "frozen" : ""}`}
+                  onClick={handleToggleFreeze}
+                  title="Toggle Freeze-Frame Pause (T)"
+                >
+                  <span className="pill-key">T</span>{" "}
+                  {frozen ? "Frozen" : "Freeze"}
+                </button>
 
-            {/* Planet Gravity Dropdown */}
-            <label
-              className="planet-select-wrap"
-              title="Select Planetary Gravity"
-            >
-              <span className="sr-only">Planet Gravity</span>
-              <select
-                className="planet-select"
-                value={planetId}
-                onChange={(e) => setPlanetId(e.target.value as PlanetId)}
-              >
-                {PLANET_LIST.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.emoji} {p.label} ({p.gravityMs2.toFixed(2)} m/s²)
-                  </option>
-                ))}
-              </select>
-            </label>
+                <div
+                  className="fidelity-switch"
+                  role="group"
+                  aria-label="Physics Fidelity"
+                >
+                  <button
+                    type="button"
+                    className={`fidelity-btn ${fidelity === "textbook" ? "active" : ""}`}
+                    onClick={() => setFidelity("textbook")}
+                    title="Idealized Textbook Physics"
+                  >
+                    Textbook
+                  </button>
+                  <button
+                    type="button"
+                    className={`fidelity-btn ${fidelity === "arcade" ? "active" : ""}`}
+                    onClick={() => setFidelity("arcade")}
+                    title="Real-World Drag & Friction"
+                  >
+                    Real Drag
+                  </button>
+                </div>
+
+                <label
+                  className="planet-select-wrap"
+                  title="Select Planetary Gravity"
+                >
+                  <span className="sr-only">Planet Gravity</span>
+                  <select
+                    className="planet-select"
+                    value={planetId}
+                    onChange={(e) => setPlanetId(e.target.value as PlanetId)}
+                  >
+                    {PLANET_LIST.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.emoji} {p.label} ({p.gravityMs2.toFixed(2)} m/s²)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
           </div>
         ) : (
           <div className="portal-header-actions">
@@ -502,43 +536,6 @@ export const App: React.FC = () => {
 
       {/* Main Workspace Area — WebGPU Canvas stays mounted underneath to avoid context churn */}
       <main className="workspace">
-        {/* 6-Challenge Selector Strip (visible in Lab view) */}
-        {view === "lab" && (
-          <div
-            className="challenge-strip"
-            role="tablist"
-            aria-label="STEM Challenges"
-          >
-            {CHALLENGE_LIST.map((c) => {
-              const active = c.id === challengeId;
-              const earned = bestStars[c.id] ?? 0;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className={`challenge-tab sport-${c.sport} ${active ? "active" : ""}`}
-                  onClick={() => handleSelectChallenge(c.id)}
-                >
-                  <span className="challenge-tab-icon">
-                    {SPORT_ICON[c.sport]}
-                  </span>
-                  <span className="challenge-tab-title">{c.title}</span>
-                  {earned > 0 && (
-                    <span
-                      className="challenge-tab-stars"
-                      aria-label={`${earned} stars`}
-                    >
-                      {"★".repeat(earned)}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {/* Full-Bleed 3D WebGPU Stage */}
         <div className="stage-container">
           <LabScene
@@ -558,7 +555,7 @@ export const App: React.FC = () => {
             onSelectForce={setSelectedForceId}
           />
 
-          {/* Floating Left & Right HUD Panels in 3D Physics Lab View */}
+          {/* Clean Floating Walkthrough Card + Optional Physics Inspector in 3D Lab View */}
           {view === "lab" && (
             <>
               <SolveThenSendPanel
@@ -575,28 +572,32 @@ export const App: React.FC = () => {
                 missCount={missCount}
                 fullGameUrl={activeFullGame.url}
                 fullGameName={activeFullGame.name}
+                inspectorOpen={inspectorOpen}
+                onToggleInspector={() => setInspectorOpen((o) => !o)}
                 onSendIt={handleSendIt}
                 onReset={handleReset}
                 onNextChallenge={handleNextChallenge}
               />
 
-              <FbdHudPanel
-                forces={telemetry.forces}
-                energy={telemetry.energy}
-                massKg={telemetry.massKg}
-                selectedForceId={selectedForceId}
-                onSelectForce={setSelectedForceId}
-                frozen={frozen}
-                onToggleFreeze={handleToggleFreeze}
-                replayCount={telemetry.replayCount}
-                replayDuration={telemetry.replayDuration}
-                replayNormalized={telemetry.replayNormalized}
-                simTime={telemetry.simTime}
-                onScrubReplay={handleScrubReplay}
-                vectorsVisible={vectorsVisible}
-                onToggleVectors={() => setVectorsVisible((v) => !v)}
-                liveMetrics={telemetry.liveMetrics}
-              />
+              {inspectorOpen && (
+                <FbdHudPanel
+                  forces={telemetry.forces}
+                  energy={telemetry.energy}
+                  massKg={telemetry.massKg}
+                  selectedForceId={selectedForceId}
+                  onSelectForce={setSelectedForceId}
+                  frozen={frozen}
+                  onToggleFreeze={handleToggleFreeze}
+                  replayCount={telemetry.replayCount}
+                  replayDuration={telemetry.replayDuration}
+                  replayNormalized={telemetry.replayNormalized}
+                  simTime={telemetry.simTime}
+                  onScrubReplay={handleScrubReplay}
+                  vectorsVisible={vectorsVisible}
+                  onToggleVectors={() => setVectorsVisible((v) => !v)}
+                  liveMetrics={telemetry.liveMetrics}
+                />
+              )}
             </>
           )}
 

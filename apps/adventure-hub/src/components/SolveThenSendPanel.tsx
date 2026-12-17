@@ -35,22 +35,24 @@ export interface SolveThenSendPanelProps {
   missCount: number;
   fullGameUrl: string;
   fullGameName: string;
+  inspectorOpen: boolean;
+  onToggleInspector: () => void;
   onSendIt: () => void;
   onReset: () => void;
   onNextChallenge: () => void;
 }
 
 const SPORT_META = {
-  skate: { icon: "🛹", label: "SKATE", className: "sport-skate" },
-  snow: { icon: "🏔️", label: "SNOW", className: "sport-snow" },
-  surf: { icon: "🌊", label: "SURF", className: "sport-surf" },
-  bike: { icon: "🚵", label: "BIKE", className: "sport-bike" }
+  skate: { icon: "🛹", label: "Skate Lab", className: "sport-skate" },
+  snow: { icon: "🏔️", label: "SnowLab", className: "sport-snow" },
+  surf: { icon: "🌊", label: "SwellLab", className: "sport-surf" },
+  bike: { icon: "🚵", label: "Bike Lab", className: "sport-bike" }
 } as const;
 
 const TIER_SHORT_LABELS: Readonly<Record<LearningTier, string>> = {
-  elementary: "Elementary",
+  elementary: "Elem",
   middle: "Middle",
-  high: "High School",
+  high: "High",
   college: "College"
 };
 
@@ -63,66 +65,70 @@ const TIER_ORDER: readonly LearningTier[] = [
 
 const OLLIE_PLANETS: readonly PlanetId[] = ["moon", "mars", "earth", "jupiter"];
 
-function getGivenChips(
+function getCompactFacts(
   challenge: ChallengeSpec,
+  tier: LearningTier,
   planetId: PlanetId
 ): { label: string; value: string }[] {
   const p = challenge.params;
   const planet = PLANET_PRESETS[planetId];
+  const simple = tier === "elementary" || tier === "middle";
+
   switch (challenge.id) {
     case "skate-10-stair-gap":
-      return [
-        { label: "Drop Δy", value: `${p.dropM.toFixed(2)} m` },
-        { label: "Gap Δz", value: `${p.gapM.toFixed(2)} m` },
-        { label: "Gravity g", value: `${planet.gravityMs2.toFixed(2)} m/s²` },
-        {
-          label: "Bonus Ollie",
-          value: `0.45 m → ${p.bonusOllieSpeedMs.toFixed(2)} m/s`
-        }
-      ];
+      return simple
+        ? [
+            { label: "Stair Drop", value: `${p.dropM.toFixed(1)} m` },
+            { label: "Gap Across", value: `${p.gapM.toFixed(1)} m` },
+            { label: "Fall Time", value: "0.61 sec" }
+          ]
+        : [
+            { label: "Drop Δy", value: `${p.dropM.toFixed(2)} m` },
+            { label: "Gap Δz", value: `${p.gapM.toFixed(2)} m` },
+            { label: "Gravity g", value: `${planet.gravityMs2.toFixed(2)} m/s²` }
+          ];
     case "skate-planet-ollie":
       return [
-        { label: "Mass m", value: `${p.massKg.toFixed(0)} kg` },
-        { label: "Rail Height h", value: `${p.targetHeightM.toFixed(2)} m` },
-        { label: "Planet g", value: `${planet.gravityMs2.toFixed(2)} m/s²` }
+        { label: simple ? "Skater Mass" : "Mass m", value: `${p.massKg.toFixed(0)} kg` },
+        { label: simple ? "Rail Height" : "Height h", value: `${p.targetHeightM.toFixed(2)} m` },
+        { label: `${planet.label} g`, value: `${planet.gravityMs2.toFixed(2)} m/s²` }
       ];
     case "snow-park-sweet-spot":
       return [
-        { label: "Kicker Angle α", value: `${p.angleDeg.toFixed(0)}°` },
-        { label: "Tabletop R", value: `${p.targetRangeM.toFixed(1)} m` },
+        { label: simple ? "Ramp Angle" : "Angle α", value: `${p.angleDeg.toFixed(0)}°` },
+        { label: simple ? "Jump Length" : "Range R", value: `${p.targetRangeM.toFixed(1)} m` },
         { label: "Gravity g", value: `${planet.gravityMs2.toFixed(2)} m/s²` }
       ];
     case "snow-energy-drop":
       return [
-        { label: "Ramp Slope θ", value: `${p.slopeDeg.toFixed(0)}°` },
-        { label: "Target Speed v", value: `${p.targetSpeedMs.toFixed(1)} m/s` },
+        { label: simple ? "Hill Steepness" : "Slope θ", value: `${p.slopeDeg.toFixed(0)}°` },
+        { label: simple ? "Goal Speed" : "Target v", value: `${p.targetSpeedMs.toFixed(1)} m/s` },
         { label: "Gravity g", value: `${planet.gravityMs2.toFixed(2)} m/s²` }
       ];
     case "surf-hollow-barrel":
       return [
-        { label: "Reef Slope tan β", value: `${p.beachSlope.toFixed(2)}` },
-        { label: "Swell H₀", value: `${p.swellHeightM.toFixed(1)} m` },
-        { label: "Target ξ", value: `${p.targetXi.toFixed(2)} (Plunging)` }
+        { label: simple ? "Reef Slope" : "tan β", value: `${p.beachSlope.toFixed(2)}` },
+        { label: simple ? "Wave Height" : "Swell H₀", value: `${p.swellHeightM.toFixed(1)} m` },
+        { label: simple ? "Barrel Goal" : "Target ξ", value: `${p.targetXi.toFixed(2)}` }
       ];
     case "surf-buoyancy-catch":
       return [
-        { label: "Surfer Mass m", value: `${p.massKg.toFixed(0)} kg` },
-        {
-          label: "Seawater ρ",
-          value: `${p.seawaterDensityKgM3.toFixed(0)} kg/m³`
-        },
-        {
-          label: "Support Target",
-          value: `${(p.targetSupportRatio * 100).toFixed(0)}% F_g`
-        }
+        { label: simple ? "Surfer Weight" : "Mass m", value: `${p.massKg.toFixed(0)} kg` },
+        { label: simple ? "Seawater" : "Density ρ", value: `${p.seawaterDensityKgM3.toFixed(0)} kg/m³` },
+        { label: "Float Goal", value: `${(p.targetSupportRatio * 100).toFixed(0)}%` }
       ];
     case "bike-canyon-drop":
-      return [
-        { label: "Drop Δy", value: `${p.dropM.toFixed(1)} m` },
-        { label: "Canyon Gap Δz", value: `${p.gapM.toFixed(1)} m` },
-        { label: "Catch Slope", value: `${p.catchSlopeDeg.toFixed(0)}°` },
-        { label: "Gravity g", value: `${planet.gravityMs2.toFixed(2)} m/s²` }
-      ];
+      return simple
+        ? [
+            { label: "Cliff Drop", value: `${p.dropM.toFixed(1)} m` },
+            { label: "Canyon Gap", value: `${p.gapM.toFixed(1)} m` },
+            { label: "Air Time", value: "1.28 sec" }
+          ]
+        : [
+            { label: "Drop Δy", value: `${p.dropM.toFixed(1)} m` },
+            { label: "Gap Δz", value: `${p.gapM.toFixed(1)} m` },
+            { label: "Catch Slope", value: `${p.catchSlopeDeg.toFixed(0)}°` }
+          ];
   }
 }
 
@@ -140,32 +146,36 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
   missCount,
   fullGameUrl,
   fullGameName,
+  inspectorOpen,
+  onToggleInspector,
   onSendIt,
   onReset,
   onNextChallenge
 }) => {
-  const [step1Open, setStep1Open] = useState(true);
-  const [step2Open, setStep2Open] = useState(true);
-  const [selectedChoiceIdx, setSelectedChoiceIdx] = useState<number | null>(
-    null
-  );
+  // Clean 3-stage walkthrough (1: Meet the Physics -> 2: Quick Question -> 3: Dial & Send!)
+  const [stage, setStage] = useState<1 | 2 | 3>(1);
+  const [selectedChoiceIdx, setSelectedChoiceIdx] = useState<number | null>(null);
   const [showWorkedSolution, setShowWorkedSolution] = useState(false);
 
-  // Immediately expand Step 1 and reset interactive check state on challenge or tier switch
+  // Reset to Stage 1 whenever opening a new experiment
   useEffect(() => {
-    setStep1Open(true);
-    setStep2Open(true);
+    setStage(1);
     setSelectedChoiceIdx(null);
     setShowWorkedSolution(false);
-  }, [challenge.id, learningTier]);
+  }, [challenge.id]);
+
+  // Reset check & hint when changing tier, keeping current stage
+  useEffect(() => {
+    setSelectedChoiceIdx(null);
+    setShowWorkedSolution(false);
+  }, [learningTier]);
 
   const sportMeta = SPORT_META[challenge.sport];
   const tierMeta = getLearningTierMeta(learningTier);
   const guided = challenge.guidedByTier[learningTier];
   const step1 = guided.steps[0];
   const step2 = guided.steps[1];
-  const step3 = guided.steps[2];
-  const givenChips = getGivenChips(challenge, planetId);
+  const facts = getCompactFacts(challenge, learningTier, planetId);
 
   const isPlanetOllie = challenge.id === "skate-planet-ollie";
   const planetOllieInfo = isPlanetOllie
@@ -195,22 +205,20 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
       : challenge.tolerance;
   const effectiveTolerance = baseTolerance * guided.toleranceMult;
 
-  // Guided Compass for Elementary & Middle tiers (encouraging directional nudge without spoiling exact value)
-  const showCompass =
-    learningTier === "elementary" || learningTier === "middle";
+  const showCompass = learningTier === "elementary" || learningTier === "middle";
   const diffFromTarget = userValue - exactForDisplay;
   const absDiff = Math.abs(diffFromTarget);
   let compassLabel = "";
   let compassTone: "target" | "close" | "guide" = "guide";
   if (showCompass) {
     if (absDiff <= effectiveTolerance) {
-      compassLabel = "🎯 Right in the target zone!";
+      compassLabel = "🎯 Right in the sweet spot! Ready to send!";
       compassTone = "target";
     } else if (absDiff <= effectiveTolerance * 2.15) {
       compassLabel =
         diffFromTarget < 0
-          ? "🔥 Getting very close! Nudge a little higher"
-          : "🔥 Getting very close! Nudge a little lower";
+          ? "🔥 Super close — nudge a little higher"
+          : "🔥 Super close — nudge a little lower";
       compassTone = "close";
     } else if (diffFromTarget < 0) {
       compassLabel = "🧭 Try a bit higher";
@@ -225,8 +233,6 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
     selectedChoiceIdx !== null && step1?.checkChoices
       ? step1.checkChoices[selectedChoiceIdx] ?? null
       : null;
-  const step1Answered = chosenAnswer !== null;
-  const step1Correct = chosenAnswer?.isCorrect ?? false;
 
   const tierIndex = TIER_ORDER.indexOf(learningTier);
   const nextTier: LearningTier | null =
@@ -236,26 +242,9 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
   const prevTier: LearningTier | null =
     tierIndex > 0 ? TIER_ORDER[tierIndex - 1] : null;
 
-  const handleNumberInput = (raw: string) => {
-    const parsed = parseFloat(raw);
-    if (Number.isFinite(parsed)) {
-      onChangeValue(parsed);
-    }
-  };
-
-  const renderStars = (count: number) => {
-    return Array.from({ length: 3 }, (_, idx) => (
-      <span
-        key={idx}
-        className={`star-icon ${idx < count ? "filled" : "empty"}`}
-      >
-        ★
-      </span>
-    ));
-  };
-
   const currentOutcome =
     outcome && outcome.challengeId === challenge.id ? outcome : null;
+
   const outcomeCoachMessage = currentOutcome
     ? currentOutcome.evaluation.passed
       ? guided.successCoach
@@ -264,477 +253,375 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
         : guided.tooHighCoach
     : null;
 
+  // ── RUNNING STATE: Minimize to a sleek floating pill so kids see 95% 3D action! ──
+  if (status === "running") {
+    return (
+      <div className="walkthrough-running-pill" aria-live="polite">
+        <span className="running-dot" />
+        <span>
+          {sportMeta.icon} Testing{" "}
+          <strong>
+            {userValue.toFixed(challenge.step < 0.2 ? 1 : 0)} {challenge.unit}
+          </strong>{" "}
+          — watch gravity work!
+        </span>
+      </div>
+    );
+  }
+
+  const showingResult = status === "finished" && currentOutcome !== null;
+
   return (
     <aside
-      className="hud-panel mission-panel"
-      aria-label="4-Tier Guided Physics Coach"
+      className="walkthrough-card"
+      aria-label="Guided Physics Walkthrough"
     >
-      {/* Header Badges + Streak */}
-      <div className="mission-badges">
-        <span className={`sport-badge ${sportMeta.className}`}>
-          {sportMeta.icon} {sportMeta.label}
-        </span>
-        <div className="mission-badge-right">
-          {streakCount > 0 && (
-            <span className="streak-pill" title="Consecutive missions cleared">
-              🔥 {streakCount}
-            </span>
-          )}
-          <span className="tier-pill">{tierMeta.gradeBand}</span>
+      {/* Top Row: Step Progress Dots + Compact Tier Switcher */}
+      <div className="wt-top-row">
+        <div className="wt-steps" role="tablist" aria-label="Walkthrough Steps">
+          {(
+            [
+              { n: 1, label: "1. Idea" },
+              { n: 2, label: "2. Think" },
+              { n: 3, label: "3. Send!" }
+            ] as const
+          ).map((s) => {
+            const active = !showingResult && stage === s.n;
+            const done = showingResult || stage > s.n;
+            return (
+              <button
+                key={s.n}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`wt-step-pill ${active ? "active" : ""} ${done ? "done" : ""}`}
+                onClick={() => {
+                  if (showingResult) onReset();
+                  setStage(s.n);
+                }}
+              >
+                {done && !active ? "✓ " : ""}
+                {s.label}
+              </button>
+            );
+          })}
         </div>
-      </div>
 
-      {/* 4-Tier Live Pill Switcher */}
-      <div
-        className="tier-switcher"
-        role="group"
-        aria-label="Choose Guided Math Level"
-      >
-        {LEARNING_TIERS.map((t) => {
-          const active = t.id === learningTier;
-          return (
+        <div className="wt-tier-row" role="group" aria-label="Math Level">
+          {LEARNING_TIERS.map((t) => (
             <button
               key={t.id}
               type="button"
-              className={`tier-switch-btn ${active ? "active" : ""}`}
+              className={`wt-tier-chip ${t.id === learningTier ? "active" : ""}`}
               onClick={() => onChangeTier(t.id)}
-              title={`${t.label} (${t.gradeBand}): ${t.shortDesc}`}
+              title={`${t.label} (${t.gradeBand})`}
             >
-              <span className="tier-switch-emoji" aria-hidden="true">
-                {t.emoji}
-              </span>
-              <span className="tier-switch-label">
-                {TIER_SHORT_LABELS[t.id]}
-              </span>
+              {t.emoji} {TIER_SHORT_LABELS[t.id]}
             </button>
-          );
-        })}
-      </div>
-
-      <h2 className="mission-title">{challenge.title}</h2>
-
-      {/* 15-Second Physics Hook Card */}
-      <div className="concept-hook-card">
-        <div className="concept-hook-header">
-          <span className="concept-hook-badge">⚡ 15-SECOND PHYSICS HOOK</span>
-          <span className="concept-hook-tier">
-            {tierMeta.emoji} {tierMeta.label}
-          </span>
+          ))}
         </div>
-        <p className="concept-hook-text">{guided.conceptHook}</p>
       </div>
 
-      <p className="mission-prompt">{guided.prompt}</p>
-
-      {/* Special Planet Gravity Selector for skate-planet-ollie */}
-      {isPlanetOllie && planetOllieInfo && (
-        <div className="planet-card">
-          <div className="planet-card-header">
-            <span className="section-label">Planet Gravity Lab</span>
-            <span className="planet-height-preview">
-              Predicted peak:{" "}
-              <strong>{currentPlanetHeightM?.toFixed(2)} m</strong>
-            </span>
-          </div>
-          <div className="planet-pill-row">
-            {OLLIE_PLANETS.map((pid) => {
-              const preset = PLANET_PRESETS[pid];
-              const active = pid === planetId;
-              return (
-                <button
-                  key={pid}
-                  type="button"
-                  className={`planet-pill ${active ? "active" : ""}`}
-                  onClick={() => onChangePlanet(pid)}
-                >
-                  <span>{preset.emoji}</span>
-                  <span>{preset.label}</span>
-                  <small>{preset.gravityMs2} m/s²</small>
-                </button>
-              );
-            })}
-          </div>
-          <p className="planet-note">
-            On <strong>{PLANET_PRESETS[planetId].label}</strong>, clearing the
-            0.54 m rail takes{" "}
-            <strong>{planetOllieInfo.requiredImpulseNs.toFixed(1)} N·s</strong>{" "}
-            — while Earth&apos;s 195.3 N·s pop launches{" "}
-            <strong>
-              {planetOllieInfo.earthImpulseHeightOnPlanetM.toFixed(2)} m
-            </strong>{" "}
-            high!
-          </p>
-        </div>
-      )}
-
-      {/* ====================================================================
-          3-Step Guided Solver Stepper
-         ==================================================================== */}
-      <div className="guided-stepper">
-        {/* STEP 1: Concept Quick-Check (Expanded Immediately by Default!) */}
-        {step1 && (
-          <div
-            className={`guided-step-card ${step1Open ? "open" : ""} ${
-              step1Correct ? "completed" : ""
-            }`}
-          >
-            <button
-              type="button"
-              className="guided-step-header"
-              onClick={() => setStep1Open((v) => !v)}
-              aria-expanded={step1Open}
-            >
-              <span className="step-num-badge">
-                {step1Correct ? "✓" : "1"}
-              </span>
-              <span className="step-title-text">{step1.title}</span>
-              <span
-                className={`step-status-pill ${
-                  step1Correct
-                    ? "done"
-                    : step1Answered
-                      ? "nudged"
-                      : "start"
-                }`}
-              >
-                {step1Correct
-                  ? "Checked!"
-                  : step1Answered
-                    ? "Try Again"
-                    : "Start Here"}
-              </span>
-            </button>
-
-            {step1Open && (
-              <div className="guided-step-body">
-                <p className="step-instruction">{step1.instruction}</p>
-
-                {step1.checkPrompt && step1.checkChoices && (
-                  <div className="quick-check-box">
-                    <div className="quick-check-prompt">
-                      <span className="quick-check-tag">Quick Check</span>
-                      <span>{step1.checkPrompt}</span>
-                    </div>
-
-                    <div className="quick-check-choices">
-                      {step1.checkChoices.map((choice, idx) => {
-                        const isPicked = selectedChoiceIdx === idx;
-                        const choiceState = isPicked
-                          ? choice.isCorrect
-                            ? "correct"
-                            : "wrong"
-                          : "";
-                        return (
-                          <button
-                            key={idx}
-                            type="button"
-                            className={`quick-choice-btn ${choiceState}`}
-                            onClick={() => {
-                              setSelectedChoiceIdx(idx);
-                              setStep2Open(true);
-                            }}
-                          >
-                            <span className="choice-letter">
-                              {String.fromCharCode(65 + idx)}
-                            </span>
-                            <span className="choice-label">{choice.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {chosenAnswer && (
-                      <div
-                        className={`quick-check-feedback ${
-                          chosenAnswer.isCorrect ? "is-correct" : "is-wrong"
-                        }`}
-                      >
-                        <span className="feedback-icon" aria-hidden="true">
-                          {chosenAnswer.isCorrect ? "✅" : "💡"}
-                        </span>
-                        <span>{chosenAnswer.explanation}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* STEP 2: Formula, Givens, Dial & Guided Compass */}
-        {step2 && (
-          <div
-            className={`guided-step-card ${step2Open ? "open" : ""} ${
-              step1Answered ? "ready-highlight" : ""
-            }`}
-          >
-            <button
-              type="button"
-              className="guided-step-header"
-              onClick={() => setStep2Open((v) => !v)}
-              aria-expanded={step2Open}
-            >
-              <span className="step-num-badge">2</span>
-              <span className="step-title-text">{step2.title}</span>
-              <span
-                className={`step-status-pill ${
-                  step1Answered ? "ready" : "neutral"
-                }`}
-              >
-                {step1Answered ? "Ready!" : "Solve"}
-              </span>
-            </button>
-
-            {step2Open && (
-              <div className="guided-step-body">
-                <p className="step-instruction">{step2.instruction}</p>
-
-                {/* Tier-Matched Formula */}
-                <div className="formula-box">
-                  <code>{guided.formula}</code>
-                </div>
-
-                {/* Given Parameter Chips */}
-                <div className="given-grid">
-                  {givenChips.map((chip) => (
-                    <div key={chip.label} className="given-chip">
-                      <span className="given-label">{chip.label}</span>
-                      <strong className="given-val">{chip.value}</strong>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Answer Numeric Input + Synced Slider */}
-                <div className="answer-box">
-                  <div className="answer-header">
-                    <label
-                      htmlFor="challenge-answer-input"
-                      className="answer-label"
-                    >
-                      {challenge.variableLabel}
-                    </label>
-                    <div className="answer-input-wrap">
-                      <input
-                        id="challenge-answer-input"
-                        type="number"
-                        className="answer-number"
-                        min={challenge.min}
-                        max={challenge.max}
-                        step={challenge.step}
-                        value={Number.isFinite(userValue) ? userValue : ""}
-                        onChange={(e) => handleNumberInput(e.target.value)}
-                      />
-                      <span className="answer-unit">{challenge.unit}</span>
-                    </div>
-                  </div>
-
-                  <input
-                    type="range"
-                    className="answer-slider"
-                    min={challenge.min}
-                    max={challenge.max}
-                    step={challenge.step}
-                    value={Math.min(
-                      challenge.max,
-                      Math.max(challenge.min, userValue)
-                    )}
-                    onChange={(e) => onChangeValue(parseFloat(e.target.value))}
-                    aria-label={challenge.variableLabel}
-                  />
-
-                  <div className="slider-bounds">
-                    <span>
-                      {challenge.min} {challenge.unit}
-                    </span>
-                    <span>
-                      {challenge.max} {challenge.unit}
-                    </span>
-                  </div>
-
-                  {/* Guided Compass for Elementary & Middle Tiers */}
-                  {showCompass && (
-                    <div className={`guided-compass tone-${compassTone}`}>
-                      {compassLabel}
-                    </div>
-                  )}
-                </div>
-
-                {/* On-Demand Worked Step-by-Step Toggle */}
-                <div className="worked-solution-wrap">
-                  <button
-                    type="button"
-                    className={`worked-toggle-btn ${
-                      showWorkedSolution ? "open" : ""
-                    }`}
-                    onClick={() => setShowWorkedSolution((v) => !v)}
-                  >
-                    <span>
-                      📖{" "}
-                      {showWorkedSolution
-                        ? "Hide Worked Step-by-Step"
-                        : "Show Worked Step-by-Step"}
-                    </span>
-                    <span aria-hidden="true">
-                      {showWorkedSolution ? "▴" : "▾"}
-                    </span>
-                  </button>
-
-                  {showWorkedSolution && (
-                    <div className="worked-solution-card">
-                      <div className="worked-solution-lines">
-                        {guided.workedSolution.split("\n").map((line, i) => (
-                          <p key={i} className="worked-line">
-                            {line}
-                          </p>
-                        ))}
-                      </div>
-                      <div className="worked-exact-row">
-                        <span>
-                          Exact{" "}
-                          {isPlanetOllie
-                            ? `(${PLANET_PRESETS[planetId].label})`
-                            : ""}
-                          :{" "}
-                          <strong>
-                            {exactForDisplay.toFixed(2)} {challenge.unit}
-                          </strong>
-                        </span>
-                        <button
-                          type="button"
-                          className="apply-exact-btn"
-                          onClick={() =>
-                            onChangeValue(Number(exactForDisplay.toFixed(2)))
-                          }
-                        >
-                          Load Exact
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* STEP 3: Send It! */}
-        {step3 && (
-          <div className="guided-step-card step3-card open">
-            <div className="step3-header-row">
-              <span className="step-num-badge step3-badge">3</span>
-              <span className="step-title-text">{step3.title}</span>
-            </div>
-            <p className="step-instruction">{step3.instruction}</p>
-
-            <div className="action-row">
-              <button
-                type="button"
-                className="send-it-btn"
-                onClick={onSendIt}
-              >
-                {status === "running" ? "🚀 RE-SEND IT!" : "🚀 SEND IT!"}
-              </button>
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={onReset}
-                title="Reset simulation (Shortcut: R)"
-              >
-                ↺ Reset
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* ====================================================================
-          Adaptive Outcome Coach Card
-         ==================================================================== */}
-      {currentOutcome && (
+      {/* ── STAGE 4: RESULT & LEARN CARD ── */}
+      {showingResult && currentOutcome ? (
         <div
-          className={`result-banner ${
+          className={`wt-body wt-result ${
             currentOutcome.evaluation.passed ? "passed" : "missed"
           }`}
         >
-          <div className="result-top">
-            <span className="result-status">
-              {currentOutcome.evaluation.passed
-                ? "MISSION CLEARED"
-                : "TRY AGAIN"}
-            </span>
-            <div
-              className="result-stars"
-              aria-label={`${currentOutcome.evaluation.stars} out of 3 stars`}
-            >
-              {renderStars(currentOutcome.evaluation.stars)}
+          <div className="wt-result-head">
+            <div>
+              <div className="wt-stars">
+                {Array.from({ length: 3 }, (_, idx) => (
+                  <span
+                    key={idx}
+                    className={`star-icon ${
+                      idx < currentOutcome.evaluation.stars ? "filled" : "empty"
+                    }`}
+                  >
+                    ★
+                  </span>
+                ))}
+              </div>
+              <h3 className="wt-title">{currentOutcome.headline}</h3>
             </div>
-          </div>
-
-          <div className="result-headline">{currentOutcome.headline}</div>
-
-          {/* Tier-Tailored Coach Guidance */}
-          {outcomeCoachMessage && (
-            <div className="coach-quote-box">
-              <span className="coach-quote-tag">
-                {tierMeta.emoji} {tierMeta.label} Coach
-              </span>
-              <p className="result-detail">{outcomeCoachMessage}</p>
-            </div>
-          )}
-
-          <div className="result-metric-line">
-            <span>
-              Error:{" "}
-              <strong>
-                {currentOutcome.evaluation.errorPct.toFixed(1)}%
-              </strong>
-            </span>
-            <span>
-              {currentOutcome.metricLabel}:{" "}
+            <div className="wt-metric-pill">
+              <span>{currentOutcome.metricLabel}</span>
               <strong>{currentOutcome.metricValue}</strong>
+            </div>
+          </div>
+
+          <p className="wt-copy">{outcomeCoachMessage}</p>
+
+          <div className="wt-actions">
+            {!currentOutcome.evaluation.passed ? (
+              <>
+                <button
+                  type="button"
+                  className="wt-btn wt-btn-primary"
+                  onClick={() => {
+                    onReset();
+                    setStage(3);
+                  }}
+                >
+                  ↺ Adjust &amp; Try Again
+                </button>
+                {missCount >= 2 && prevTier && (
+                  <button
+                    type="button"
+                    className="wt-btn wt-btn-secondary"
+                    onClick={() => {
+                      onChangeTier(prevTier);
+                      onReset();
+                      setStage(2);
+                    }}
+                  >
+                    {getLearningTierMeta(prevTier).emoji} Try{" "}
+                    {getLearningTierMeta(prevTier).label}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="wt-btn wt-btn-primary"
+                  onClick={onNextChallenge}
+                >
+                  Next Experiment →
+                </button>
+                {nextTier && (
+                  <button
+                    type="button"
+                    className="wt-btn wt-btn-levelup"
+                    onClick={() => {
+                      onChangeTier(nextTier);
+                      onReset();
+                      setStage(2);
+                    }}
+                  >
+                    ⬆️ Try {getLearningTierMeta(nextTier).label}
+                  </button>
+                )}
+                <a
+                  href={fullGameUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="wt-btn wt-btn-game"
+                >
+                  🎮 Play {fullGameName} ↗
+                </a>
+              </>
+            )}
+          </div>
+
+          <div className="wt-result-footer">
+            <button
+              type="button"
+              className="wt-text-link"
+              onClick={onToggleInspector}
+            >
+              🔬 {inspectorOpen ? "Hide" : "Inspect"} Forces, Energy &amp; Replay
+            </button>
+            {streakCount > 1 && (
+              <span className="wt-streak-note">🔥 {streakCount} in a row!</span>
+            )}
+          </div>
+        </div>
+      ) : stage === 1 ? (
+        /* ── STAGE 1: MEET THE PHYSICS (CLEAN & FRIENDLY!) ── */
+        <div className="wt-body">
+          <div className="wt-eyebrow">
+            {sportMeta.icon} {challenge.title} · {tierMeta.emoji} {tierMeta.label}
+          </div>
+          <h3 className="wt-title">{guided.conceptHook}</h3>
+
+          <div className="wt-facts-row">
+            {facts.map((f) => (
+              <div key={f.label} className="wt-fact">
+                <span>{f.label}</span>
+                <strong>{f.value}</strong>
+              </div>
+            ))}
+          </div>
+
+          <div className="wt-actions">
+            <button
+              type="button"
+              className="wt-btn wt-btn-primary"
+              onClick={() => setStage(2)}
+            >
+              Start Walkthrough →
+            </button>
+            <button
+              type="button"
+              className="wt-btn wt-btn-ghost"
+              onClick={() => setStage(3)}
+            >
+              Jump to Slider
+            </button>
+          </div>
+        </div>
+      ) : stage === 2 ? (
+        /* ── STAGE 2: ONE QUICK THINK QUESTION ── */
+        <div className="wt-body">
+          <div className="wt-eyebrow">🧠 Step 2 · Quick Physics Check</div>
+          <h3 className="wt-question">{step1?.checkPrompt ?? guided.prompt}</h3>
+
+          {step1?.checkChoices && (
+            <div className="wt-choices">
+              {step1.checkChoices.map((choice, idx) => {
+                const isSelected = selectedChoiceIdx === idx;
+                const stateClass =
+                  selectedChoiceIdx === null
+                    ? ""
+                    : isSelected
+                      ? choice.isCorrect
+                        ? "correct"
+                        : "wrong"
+                      : choice.isCorrect && chosenAnswer && !chosenAnswer.isCorrect
+                        ? "reveal-correct"
+                        : "";
+                return (
+                  <button
+                    key={choice.label}
+                    type="button"
+                    className={`wt-choice-btn ${stateClass}`}
+                    onClick={() => setSelectedChoiceIdx(idx)}
+                  >
+                    <span className="wt-choice-letter">
+                      {String.fromCharCode(65 + idx)}
+                    </span>
+                    <span>{choice.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {chosenAnswer && (
+            <div
+              className={`wt-choice-feedback ${
+                chosenAnswer.isCorrect ? "correct" : "wrong"
+              }`}
+            >
+              <strong>
+                {chosenAnswer.isCorrect ? "✓ Awesome!" : "💡 Good try —"}
+              </strong>{" "}
+              {chosenAnswer.explanation}
+            </div>
+          )}
+
+          <div className="wt-actions">
+            <button
+              type="button"
+              className="wt-btn wt-btn-ghost"
+              onClick={() => setStage(1)}
+            >
+              ← Back
+            </button>
+            <button
+              type="button"
+              className="wt-btn wt-btn-primary"
+              onClick={() => setStage(3)}
+            >
+              {chosenAnswer ? "Next: Dial & Send! →" : "Skip to Slider →"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* ── STAGE 3: DIAL YOUR ANSWER & SEND IT! ── */
+        <div className="wt-body">
+          <div className="wt-eyebrow">
+            🎚️ Step 3 · {step2?.title ?? `Set ${challenge.variableLabel}`}
+          </div>
+
+          <div className="wt-formula-chip">{guided.formula}</div>
+
+          {/* Planet gravity buttons only on the Planet Ollie puzzle */}
+          {isPlanetOllie && planetOllieInfo && (
+            <div className="wt-planet-strip">
+              {OLLIE_PLANETS.map((pid) => {
+                const preset = PLANET_PRESETS[pid];
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    className={`wt-planet-btn ${pid === planetId ? "active" : ""}`}
+                    onClick={() => onChangePlanet(pid)}
+                  >
+                    {preset.emoji} {preset.label}
+                  </button>
+                );
+              })}
+              <span className="wt-planet-peak">
+                Peak: <strong>{currentPlanetHeightM?.toFixed(2)} m</strong>
+              </span>
+            </div>
+          )}
+
+          <div className="wt-slider-header">
+            <span className="wt-slider-label">{challenge.variableLabel}</span>
+            <strong className="wt-slider-readout">
+              {userValue.toFixed(challenge.step < 0.2 ? 1 : 0)} {challenge.unit}
+            </strong>
+          </div>
+
+          <input
+            type="range"
+            className="wt-range"
+            min={challenge.min}
+            max={challenge.max}
+            step={challenge.step}
+            value={userValue}
+            onChange={(e) => onChangeValue(parseFloat(e.target.value))}
+          />
+
+          <div className="wt-range-bounds">
+            <span>
+              {challenge.min} {challenge.unit}
+            </span>
+            <span>Watch the dotted flight arc!</span>
+            <span>
+              {challenge.max} {challenge.unit}
             </span>
           </div>
 
-          {/* Adaptive Level-Up or Guided Step-Down Prompt */}
-          {currentOutcome.evaluation.passed && nextTier && (
-            <button
-              type="button"
-              className="adaptive-levelup-btn"
-              onClick={() => onChangeTier(nextTier)}
-            >
-              ⬆️ Level Up to {getLearningTierMeta(nextTier).label}!
-            </button>
+          {showCompass && (
+            <div className={`wt-compass tone-${compassTone}`}>
+              {compassLabel}
+            </div>
           )}
 
-          {!currentOutcome.evaluation.passed && missCount >= 2 && prevTier && (
-            <button
-              type="button"
-              className="adaptive-stepdown-btn"
-              onClick={() => onChangeTier(prevTier)}
-            >
-              🌱 Try {getLearningTierMeta(prevTier).label} Guided Mode
-            </button>
-          )}
-
-          {/* Celebrate into Full 3D Game + Next Challenge */}
-          <div className="result-footer">
-            {currentOutcome.evaluation.passed && (
-              <a
-                href={fullGameUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="play-full-game-link"
+          {showWorkedSolution && (
+            <div className="wt-worked-box">
+              <div className="wt-worked-text">{guided.workedSolution}</div>
+              <button
+                type="button"
+                className="wt-load-exact-btn"
+                onClick={() =>
+                  onChangeValue(Number(exactForDisplay.toFixed(2)))
+                }
               >
-                🎮 Play Full {fullGameName} ↗
-              </a>
-            )}
+                Use {exactForDisplay.toFixed(2)} {challenge.unit}
+              </button>
+            </div>
+          )}
+
+          <div className="wt-actions">
             <button
               type="button"
-              className="next-challenge-btn"
-              onClick={onNextChallenge}
+              className="wt-btn wt-btn-send"
+              onClick={onSendIt}
             >
-              Next Experiment →
+              🚀 SEND IT!
+            </button>
+            <button
+              type="button"
+              className="wt-btn wt-btn-ghost"
+              onClick={() => setShowWorkedSolution((v) => !v)}
+            >
+              {showWorkedSolution ? "Hide Hint" : "💡 Show Math"}
             </button>
           </div>
         </div>
@@ -742,5 +629,3 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
     </aside>
   );
 };
-
-export default SolveThenSendPanel;
