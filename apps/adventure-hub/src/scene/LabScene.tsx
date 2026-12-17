@@ -3219,7 +3219,7 @@ class WebGPUErrorBoundary extends Component<
             <h3>WebGPU Viewport Notice</h3>
             <p>{this.state.message}</p>
             <p className="fallback-sub">
-              Gravity Lab uses WebGPU via <code>@threegpu/fiber</code>. Please
+              Adventure Lab uses WebGPU via <code>@threegpu/fiber</code>. Please
               open in Chrome, Edge, or Safari with WebGPU enabled.
             </p>
           </div>

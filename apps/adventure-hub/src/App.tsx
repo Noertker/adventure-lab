@@ -376,20 +376,20 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
-      {/* Top Gravity Lab Navigation & Global STEM Bar */}
+      {/* Top Adventure Lab Navigation & Global STEM Bar */}
       <header className="top-bar">
         <button
           type="button"
           className="brand-group brand-btn"
           onClick={() => setView("hub")}
-          title="Go to Gravity Lab Portal"
+          title="Go to Adventure Lab Portal"
         >
           <div className="brand-logo" aria-hidden="true">
-            ⚡
+            🧭
           </div>
           <div className="brand-text">
-            <span className="brand-title">GRAVITY LAB</span>
-            <span className="brand-subtitle">3D PHYSICS PLAYGROUND &amp; GAMES</span>
+            <span className="brand-title">ADVENTURE LAB</span>
+            <span className="brand-subtitle">3D STORIES, GAMES &amp; PHYSICS LAB</span>
           </div>
         </button>
 
@@ -600,21 +600,21 @@ export const App: React.FC = () => {
             </>
           )}
 
-          {/* Unified Gravity Lab Games & Guided 3D Physics Experiments Portal */}
+          {/* Unified Adventure Lab Games, Stories & Guided 3D Physics Experiments Portal */}
           {view === "hub" && (
             <section
               className="hub-overlay"
-              aria-label="Gravity Lab Games and Guided 3D Physics Experiments Portal"
+              aria-label="Adventure Lab Games, Stories and Guided 3D Physics Experiments Portal"
             >
               <div className="hub-inner">
                 {/* Vibrant Welcome Hero */}
                 <div className="hub-hero">
                   <div className="hub-hero-copy">
                     <span className="hub-eyebrow">
-                      ⚡ GRAVITY LAB · INTERACTIVE 3D PHYSICS PLAYGROUND &amp; GAMES
+                      🧭 ADVENTURE LAB · 3D STORIES, GAMES &amp; GRAVITY PHYSICS LAB
                     </span>
                     <h1 className="hub-heading">
-                      Play 3D Action Games. Master Real Physics!
+                      Play 3D Adventures. Master Real Physics!
                     </h1>
                     <p className="hub-subheading">
                       Launch straight into 5 custom-built 3D browser games — from
@@ -911,7 +911,7 @@ export const App: React.FC = () => {
                 {/* Portal Footer */}
                 <footer className="hub-footer">
                   <span>
-                    ⚡ <strong>Gravity Lab</strong> — Deterministic 120 Hz
+                    🧭 <strong>Adventure Lab</strong> — Kids&apos; 3D Adventure Stories, Action Sports &amp; Deterministic 120 Hz
                     Physics &amp; 3D Action Games
                   </span>
                   <span className="hub-footer-keys">
