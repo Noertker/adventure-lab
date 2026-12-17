@@ -42,6 +42,8 @@ import {
   samplePolylineAtT,
   smoothstep,
   solveBikeCanyonDrop,
+  solveFractionBridge,
+  solveLinearAlgebraBalance,
   solveMinimumBoardVolumeL,
   solvePeriodForIribarren,
   solvePlanetOllie,
@@ -623,18 +625,27 @@ describe("30 Hz ReplayBuffer", () => {
 });
 
 describe("Solve-Then-Send Challenges — 120 Hz Numerical Verification (< 0.5%)", () => {
-  it("includes all 7 challenges with valid evaluators and sport filtering", () => {
-    assert.equal(CHALLENGE_LIST.length, 7);
-    assert.equal(Object.keys(CHALLENGES).length, 7);
+  it("includes all 9 challenges with valid evaluators, mathLibs, equationTemplates, and sport filtering", () => {
+    assert.equal(CHALLENGE_LIST.length, 9);
+    assert.equal(Object.keys(CHALLENGES).length, 9);
     assertRelClose(computeHorizontalGapMinSpeed(1.8, 4.2, 9.81, 0), 6.9332, 0.0005);
     assertRelClose(computeHorizontalGapMinSpeed(8.0, 10.0, 9.81, 0), 7.8302, 0.0005);
     assertRelClose(computeSpeedForProjectileRange(18, 30, 9.81), 14.2793, 0.0005);
     assert.equal(getChallengesBySport("skate").length, 2);
-    assert.equal(getChallengesBySport("snow").length, 2);
+    assert.equal(getChallengesBySport("snow").length, 3);
     assert.equal(getChallengesBySport("surf").length, 2);
-    assert.equal(getChallengesBySport("bike").length, 1);
+    assert.equal(getChallengesBySport("bike").length, 2);
 
     for (const c of CHALLENGE_LIST) {
+      assert.ok(
+        c.mathLibStory && c.mathLibStory.length > 20,
+        `${c.id} missing canonical mathLibStory`
+      );
+      assert.ok(
+        c.equationTemplate && c.equationTemplate.includes("?"),
+        `${c.id} equationTemplate must contain '?'`
+      );
+
       const exactEval = c.evaluateAnswer(c.exactAnswer);
       assert.equal(exactEval.passed, true, `${c.id} exact answer must pass`);
       assert.equal(exactEval.stars, 3, `${c.id} exact answer must earn 3 stars`);
@@ -798,7 +809,7 @@ describe("Solve-Then-Send Challenges — 120 Hz Numerical Verification (< 0.5%)"
 });
 
 describe("4-Tier Guided Learning Ladder Curriculum", () => {
-  it("exposes all 4 ordered LEARNING_TIERS with metadata and complete curricula for all 7 challenges", () => {
+  it("exposes all 4 ordered LEARNING_TIERS with metadata and complete curricula for all 9 challenges", () => {
     const expectedIds: LearningTier[] = ["elementary", "middle", "high", "college"];
     assert.deepStrictEqual(
       LEARNING_TIERS.map((t) => t.id),
@@ -874,23 +885,39 @@ describe("4-Tier Guided Learning Ladder Curriculum", () => {
         assert.ok(highEval.feedback.includes(cur.tooHighCoach));
       }
 
-      // An offset of 1.5 * baseTolerance must pass Elementary (2.2x) but fail High (1.0x) & College (0.65x)
-      const midOffsetVal = spec.exactAnswer + spec.tolerance * 1.5;
-      assert.equal(
-        spec.evaluateForTier(midOffsetVal, "elementary").passed,
-        true,
-        `${spec.id} 1.5x base tol must pass elementary`
-      );
-      assert.equal(
-        spec.evaluateForTier(midOffsetVal, "high").passed,
-        false,
-        `${spec.id} 1.5x base tol must fail high`
-      );
-      assert.equal(
-        spec.evaluateForTier(midOffsetVal, "college").passed,
-        false,
-        `${spec.id} 1.5x base tol must fail college`
-      );
+      // Continuous challenges: 1.5 * baseTolerance must pass Elementary (2.2x) but fail High (1.0x) & College (0.65x).
+      // Exact-integer math challenges (tolerance === 0): +/- 1 must fail across all tiers.
+      if (spec.tolerance > 0) {
+        const midOffsetVal = spec.exactAnswer + spec.tolerance * 1.5;
+        assert.equal(
+          spec.evaluateForTier(midOffsetVal, "elementary").passed,
+          true,
+          `${spec.id} 1.5x base tol must pass elementary`
+        );
+        assert.equal(
+          spec.evaluateForTier(midOffsetVal, "high").passed,
+          false,
+          `${spec.id} 1.5x base tol must fail high`
+        );
+        assert.equal(
+          spec.evaluateForTier(midOffsetVal, "college").passed,
+          false,
+          `${spec.id} 1.5x base tol must fail college`
+        );
+      } else {
+        for (const tier of expectedIds) {
+          assert.equal(
+            spec.evaluateForTier(spec.exactAnswer - 1, tier).passed,
+            false,
+            `${spec.id}/${tier} exactAnswer - 1 must fail`
+          );
+          assert.equal(
+            spec.evaluateForTier(spec.exactAnswer + 1, tier).passed,
+            false,
+            `${spec.id}/${tier} exactAnswer + 1 must fail`
+          );
+        }
+      }
     }
   });
 });
@@ -901,9 +928,11 @@ describe("Contract v1 Slugs & Dynamic Parametric Problem Generator", () => {
     "skate-planet-ollie",
     "snow-park-sweet-spot",
     "snow-energy-drop",
+    "snow-algebra-gondola",
     "surf-hollow-barrel",
     "surf-buoyancy-catch",
-    "bike-canyon-drop"
+    "bike-canyon-drop",
+    "bike-fraction-bridge"
   ];
   const ALL_TIERS: readonly LearningTier[] = [
     "elementary",
@@ -912,7 +941,7 @@ describe("Contract v1 Slugs & Dynamic Parametric Problem Generator", () => {
     "college"
   ];
 
-  it("validates Contract v1 experimentId and skillId slugs for all 7 challenges", () => {
+  it("validates Contract v1 experimentId and skillId slugs for all 9 challenges", () => {
     const expectedSlugs: Record<
       ChallengeId,
       { experimentId: string; skillId: string }
@@ -933,6 +962,10 @@ describe("Contract v1 Slugs & Dynamic Parametric Problem Generator", () => {
         experimentId: "snow-lab.energy-drop",
         skillId: "physics.energy-conservation"
       },
+      "snow-algebra-gondola": {
+        experimentId: "snow-lab.algebra-gondola",
+        skillId: "math.algebra-linear"
+      },
       "surf-hollow-barrel": {
         experimentId: "swell-lab.hollow-barrel",
         skillId: "physics.wave-breaking"
@@ -944,6 +977,10 @@ describe("Contract v1 Slugs & Dynamic Parametric Problem Generator", () => {
       "bike-canyon-drop": {
         experimentId: "bike-lab.canyon-drop",
         skillId: "physics.cliff-drop-kinematics"
+      },
+      "bike-fraction-bridge": {
+        experimentId: "bike-lab.fraction-bridge",
+        skillId: "math.fractions"
       }
     };
 
@@ -962,7 +999,7 @@ describe("Contract v1 Slugs & Dynamic Parametric Problem Generator", () => {
     }
   });
 
-  it("generates deterministic, distinct, valid parametric challenges across all 7 experiments × 4 tiers", () => {
+  it("generates deterministic, distinct, valid parametric challenges across all 9 experiments × 4 tiers", () => {
     const seeds = [101, 202, 303, 404, 505, 606, 707, 808];
     const masteryByTier: Record<LearningTier, number> = {
       elementary: 15,
@@ -984,6 +1021,9 @@ describe("Contract v1 Slugs & Dynamic Parametric Problem Generator", () => {
         assert.equal(first.max, second.max);
         assert.equal(first.defaultGuess, second.defaultGuess);
         assert.equal(first.prompt, second.prompt);
+        assert.equal(first.mathLibStory, second.mathLibStory);
+        assert.equal(first.equationTemplate, second.equationTemplate);
+        assert.equal(first.answerDenominator, second.answerDenominator);
         assert.deepStrictEqual(first.guidedByTier, second.guidedByTier);
 
         // 2. Diversity & validity across seeds
@@ -999,6 +1039,14 @@ describe("Contract v1 Slugs & Dynamic Parametric Problem Generator", () => {
           assert.equal(spec.skillId, CHALLENGES[id].skillId);
           assert.ok(CONTRACT_SLUG_REGEX.test(spec.experimentId));
           assert.ok(CONTRACT_SLUG_REGEX.test(spec.skillId));
+          assert.ok(
+            spec.mathLibStory && spec.mathLibStory.length > 20,
+            `${id}/${tier}/seed=${seed} missing mathLibStory`
+          );
+          assert.ok(
+            spec.equationTemplate && spec.equationTemplate.includes("?"),
+            `${id}/${tier}/seed=${seed} equationTemplate must contain '?'`
+          );
 
           // Bounds & defaultGuess sanity
           assert.ok(
@@ -1193,12 +1241,252 @@ describe("Contract v1 Slugs & Dynamic Parametric Problem Generator", () => {
               );
               break;
             }
+            case "bike-fraction-bridge": {
+              const {
+                denominator,
+                existingNum,
+                targetNum,
+                helperFracANum,
+                helperFracADen,
+                helperFracBNum,
+                helperFracBDen,
+                modeCode
+              } = spec.params;
+              assert.equal(spec.answerDenominator, denominator);
+              assert.equal(spec.unit, `/ ${denominator}`);
+              assert.equal(spec.step, 1);
+              assert.equal(spec.tolerance, 0);
+              assert.ok(Number.isInteger(spec.exactAnswer));
+              assert.equal(spec.exactAnswer, targetNum - existingNum);
+              assert.ok(spec.exactAnswer > 0 && spec.exactAnswer < denominator);
+              if (tier === "elementary") {
+                assert.equal(modeCode, 0);
+                assert.ok([4, 6, 8].includes(denominator));
+                assert.equal(targetNum, denominator);
+              } else if (tier === "middle") {
+                assert.ok(modeCode === 1 || modeCode === 2);
+                if (modeCode === 1) {
+                  assert.equal(existingNum, 0);
+                  assert.equal(
+                    spec.exactAnswer * helperFracADen,
+                    helperFracANum * denominator
+                  );
+                } else {
+                  assert.equal(targetNum, denominator);
+                  assert.equal(
+                    existingNum,
+                    (helperFracANum * denominator) / helperFracADen +
+                      (helperFracBNum * denominator) / helperFracBDen
+                  );
+                }
+              } else if (tier === "high") {
+                assert.equal(modeCode, 1);
+                assert.ok([12, 16, 18, 20].includes(denominator));
+                assert.equal(
+                  spec.exactAnswer * helperFracADen,
+                  helperFracANum * denominator
+                );
+              } else {
+                assert.equal(modeCode, 3);
+                assert.equal(
+                  spec.exactAnswer * helperFracADen * helperFracBDen,
+                  helperFracANum * helperFracBNum * denominator
+                );
+              }
+              assert.ok(
+                tierCur.workedSolution.includes(String(spec.exactAnswer)),
+                `${id}/${tier} workedSolution missing exactAnswer ${spec.exactAnswer}`
+              );
+              break;
+            }
+            case "snow-algebra-gondola": {
+              const {
+                leftCoeffA,
+                leftConstB,
+                rightCoeffC,
+                rightConstD,
+                exactX
+              } = spec.params;
+              assert.equal(spec.unit, "kg");
+              assert.equal(spec.step, 1);
+              assert.equal(spec.tolerance, 0);
+              assert.ok(Number.isInteger(spec.exactAnswer));
+              assert.equal(spec.exactAnswer, exactX);
+              assert.equal(
+                leftCoeffA * exactX + leftConstB,
+                rightCoeffC * exactX + rightConstD,
+                `${id}/${tier}: balance equation must hold at exactX`
+              );
+              const sol = solveLinearAlgebraBalance(
+                leftCoeffA,
+                leftConstB,
+                rightCoeffC,
+                rightConstD
+              );
+              assertAbsClose(spec.exactAnswer, sol.exactX, 1e-9);
+              if (tier === "elementary") {
+                assert.equal(leftCoeffA, 1);
+                assert.equal(rightCoeffC, 0);
+              } else if (tier === "middle") {
+                assert.ok(leftCoeffA >= 2 && leftCoeffA <= 5);
+                assert.equal(rightCoeffC, 0);
+              } else {
+                assert.ok(rightCoeffC >= 1 && leftCoeffA > rightCoeffC);
+              }
+              assert.ok(
+                tierCur.workedSolution.includes(String(spec.exactAnswer)),
+                `${id}/${tier} workedSolution missing exactAnswer ${spec.exactAnswer}`
+              );
+              break;
+            }
           }
         }
 
         assert.ok(
           seenSignatures.size >= 3,
           `${id}/${tier}: expected distinct problems across seeds, got only ${seenSignatures.size}`
+        );
+      }
+    }
+  });
+});
+
+describe("Roadschool Atlas Math Labs, mathLibs & Symbolic Unknown Swapping", () => {
+  it("bike-fraction-bridge: canonical 3/8 + ?/8 = 8/8 and all 4 dynamic tiers pass exact integer checks", () => {
+    const canonical = getChallengeById("bike-fraction-bridge");
+    assert.equal(canonical.sport, "bike");
+    assert.equal(canonical.experimentId, "bike-lab.fraction-bridge");
+    assert.equal(canonical.skillId, "math.fractions");
+    assert.ok(CONTRACT_SLUG_REGEX.test(canonical.experimentId));
+    assert.ok(CONTRACT_SLUG_REGEX.test(canonical.skillId));
+    assert.equal(canonical.answerDenominator, 8);
+    assert.equal(canonical.unit, "/ 8");
+    assert.equal(canonical.exactAnswer, 5);
+    assert.equal(canonical.equationTemplate, "3/8 + ?/8 = 8/8");
+    assert.equal(solveFractionBridge(8, 3, 8).missingPlanks, 5);
+    assert.equal(canonical.evaluateForTier(5, "elementary").stars, 3);
+    assert.equal(canonical.evaluateForTier(4, "elementary").passed, false);
+    assert.equal(canonical.evaluateForTier(6, "college").passed, false);
+
+    // Middle tier alternates cleanly between Equivalent Fractions (modeCode=1) and Unlike-Denom Addition (modeCode=2)
+    const midEven = generateDynamicChallenge("bike-fraction-bridge", "middle", 50, 100);
+    const midOdd = generateDynamicChallenge("bike-fraction-bridge", "middle", 50, 101);
+    assert.equal(midEven.params.modeCode, 1);
+    assert.equal(midOdd.params.modeCode, 2);
+    assert.ok(midEven.equationTemplate?.includes("= ?/"));
+    assert.ok(midOdd.equationTemplate?.includes("= 1"));
+
+    // High tier slope/ratio & College tier compound multiplication
+    const highSpec = generateDynamicChallenge("bike-fraction-bridge", "high", 75, 204);
+    assert.equal(highSpec.params.modeCode, 1);
+    assert.ok([12, 16, 18, 20].includes(highSpec.answerDenominator ?? 0));
+
+    const collegeSpec = generateDynamicChallenge("bike-fraction-bridge", "college", 95, 309);
+    assert.equal(collegeSpec.params.modeCode, 3);
+    assert.ok(collegeSpec.equationTemplate?.includes("×"));
+    assert.ok(collegeSpec.equationTemplate?.includes("?"));
+  });
+
+  it("snow-algebra-gondola: canonical 2x + 4 = 14 (x = 5) and all 4 dynamic tiers balance exactly", () => {
+    const canonical = getChallengeById("snow-algebra-gondola");
+    assert.equal(canonical.sport, "snow");
+    assert.equal(canonical.experimentId, "snow-lab.algebra-gondola");
+    assert.equal(canonical.skillId, "math.algebra-linear");
+    assert.ok(CONTRACT_SLUG_REGEX.test(canonical.experimentId));
+    assert.ok(CONTRACT_SLUG_REGEX.test(canonical.skillId));
+    assert.equal(canonical.unit, "kg");
+    assert.equal(canonical.exactAnswer, 5);
+    assert.equal(canonical.equationTemplate, "2·? + 4 = 14");
+    assert.deepStrictEqual(canonical.params, {
+      leftCoeffA: 2,
+      leftConstB: 4,
+      rightCoeffC: 0,
+      rightConstD: 14,
+      exactX: 5
+    });
+    assert.equal(solveLinearAlgebraBalance(2, 4, 0, 14).exactX, 5);
+    assert.equal(canonical.evaluateForTier(5, "elementary").stars, 3);
+    assert.equal(canonical.evaluateForTier(4, "elementary").passed, false);
+    assert.equal(canonical.evaluateForTier(6, "college").passed, false);
+
+    // College tier generates distributive equations on even seeds and expanded equations on odd seeds
+    const collegeEven = generateDynamicChallenge("snow-algebra-gondola", "college", 95, 400);
+    const collegeOdd = generateDynamicChallenge("snow-algebra-gondola", "college", 95, 401);
+    assert.ok(
+      collegeEven.equationTemplate?.includes("(") &&
+        collegeEven.equationTemplate?.includes("?"),
+      `Expected distributive equationTemplate on even seed, got "${collegeEven.equationTemplate}"`
+    );
+    assert.ok(
+      collegeOdd.equationTemplate?.includes("?"),
+      `Expected symbolic equationTemplate on odd seed, got "${collegeOdd.equationTemplate}"`
+    );
+    assert.equal(
+      collegeEven.params.leftCoeffA * collegeEven.exactAnswer + collegeEven.params.leftConstB,
+      collegeEven.params.rightCoeffC * collegeEven.exactAnswer + collegeEven.params.rightConstD
+    );
+    assert.equal(
+      collegeOdd.params.leftCoeffA * collegeOdd.exactAnswer + collegeOdd.params.leftConstB,
+      collegeOdd.params.rightCoeffC * collegeOdd.exactAnswer + collegeOdd.params.rightConstD
+    );
+  });
+
+  it("rotates fresh mathLibStory word problems across sequential seeds for every experiment", () => {
+    const allIds: readonly ChallengeId[] = [
+      "skate-10-stair-gap",
+      "skate-planet-ollie",
+      "snow-park-sweet-spot",
+      "snow-energy-drop",
+      "snow-algebra-gondola",
+      "surf-hollow-barrel",
+      "surf-buoyancy-catch",
+      "bike-canyon-drop",
+      "bike-fraction-bridge"
+    ];
+
+    for (const id of allIds) {
+      const stories = new Set<string>();
+      for (let seed = 0; seed < 5; seed++) {
+        const spec = generateDynamicChallenge(id, "middle", 50, seed);
+        assert.ok(spec.mathLibStory && spec.mathLibStory.length > 25);
+        stories.add(spec.mathLibStory);
+      }
+      assert.equal(
+        stories.size,
+        5,
+        `${id} should rotate through 5 distinct mathLibStory templates across seeds 0..4`
+      );
+    }
+  });
+
+  it("swaps the symbolic '?' unknown position on skate-10-stair-gap and bike-canyon-drop when tier >= middle and seed % 3 === 2", () => {
+    const swappableIds: readonly ChallengeId[] = [
+      "skate-10-stair-gap",
+      "bike-canyon-drop"
+    ];
+    const upperTiers: readonly LearningTier[] = ["middle", "high", "college"];
+
+    for (const id of swappableIds) {
+      // Elementary stays in kid-friendly division form even when seed % 3 === 2
+      const elemSpec = generateDynamicChallenge(id, "elementary", 20, 5);
+      assert.ok(
+        elemSpec.equationTemplate?.includes("÷") &&
+          elemSpec.equationTemplate?.endsWith("= ?"),
+        `${id}/elementary seed=5 should stay division form, got "${elemSpec.equationTemplate}"`
+      );
+
+      for (const tier of upperTiers) {
+        const stdSpec = generateDynamicChallenge(id, tier, 60, 4); // 4 % 3 === 1
+        assert.ok(
+          stdSpec.equationTemplate?.includes("÷") &&
+            stdSpec.equationTemplate?.endsWith("= ?"),
+          `${id}/${tier} seed=4 should use standard division form, got "${stdSpec.equationTemplate}"`
+        );
+
+        const swappedSpec = generateDynamicChallenge(id, tier, 60, 5); // 5 % 3 === 2
+        assert.ok(
+          swappedSpec.equationTemplate?.includes("= ? ×"),
+          `${id}/${tier} seed=5 should use rearranged '= ? ×' form, got "${swappedSpec.equationTemplate}"`
         );
       }
     }

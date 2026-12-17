@@ -118,7 +118,9 @@ export {
   generateDynamicChallenge,
   solveSkate10StairGap,
   solvePlanetOllie,
-  solveBikeCanyonDrop
+  solveBikeCanyonDrop,
+  solveFractionBridge,
+  solveLinearAlgebraBalance
 } from "./challenges.js";
 export type {
   LearningTier,
@@ -131,5 +133,7 @@ export type {
   ChallengeEvaluation,
   ChallengeSpec,
   PlanetOllieSolution,
-  BikeCanyonDropSolution
+  BikeCanyonDropSolution,
+  FractionBridgeSolution,
+  LinearAlgebraBalanceSolution
 } from "./challenges.js";

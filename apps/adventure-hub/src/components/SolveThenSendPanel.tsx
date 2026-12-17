@@ -54,6 +54,26 @@ const SPORT_META = {
   bike: { icon: "🚵", label: "Bike Lab", className: "sport-bike" }
 } as const;
 
+function getChallengeIcon(challenge: ChallengeSpec): string {
+  if (challenge.id === "bike-fraction-bridge") return "🌉";
+  if (challenge.id === "snow-algebra-gondola") return "⚖️";
+  return SPORT_META[challenge.sport].icon;
+}
+
+function formatLinearTerm(coeff: number, constant: number): string {
+  if (coeff === 0) return `${constant} kg`;
+  const xPart = coeff === 1 ? "x" : `${coeff}x`;
+  if (constant === 0) return xPart;
+  return constant > 0 ? `${xPart} + ${constant}` : `${xPart} − ${Math.abs(constant)}`;
+}
+
+function formatAnswerNumber(val: number, challenge: ChallengeSpec): string {
+  if (challenge.answerDenominator !== undefined || challenge.step >= 1) {
+    return String(Math.round(val));
+  }
+  return challenge.step < 0.2 ? val.toFixed(2) : val.toFixed(1);
+}
+
 const TIER_SHORT_LABELS: Readonly<Record<LearningTier, string>> = {
   elementary: "Elem",
   middle: "Middle",
@@ -138,6 +158,27 @@ function getCompactFacts(
             { label: "Catch Slope", value: `${p.catchSlopeDeg.toFixed(0)}°` }
           ];
     }
+    case "bike-fraction-bridge": {
+      const denom = Math.max(1, Math.round(p.denominator ?? 8));
+      const existingNum = Math.max(0, Math.round(p.existingNum ?? 3));
+      const targetNum = Math.max(1, Math.round(p.targetNum ?? denom));
+      return [
+        { label: "Bridge Parts", value: `${denom}` },
+        { label: "Already Built", value: `${existingNum}/${denom}` },
+        { label: "Goal", value: `${targetNum}/${denom}` }
+      ];
+    }
+    case "snow-algebra-gondola": {
+      const leftA = p.leftCoeffA ?? 2;
+      const leftB = p.leftConstB ?? 4;
+      const rightC = p.rightCoeffC ?? 0;
+      const rightD = p.rightConstD ?? 14;
+      return [
+        { label: "Left Side", value: formatLinearTerm(leftA, leftB) },
+        { label: "Right Side", value: formatLinearTerm(rightC, rightD) },
+        { label: "Goal", value: "Level Scale!" }
+      ];
+    }
   }
 }
 
@@ -190,11 +231,10 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
     setShowWorkedSolution(false);
   }, [learningTier]);
 
-  const sportMeta = SPORT_META[challenge.sport];
+  const challengeIcon = getChallengeIcon(challenge);
   const tierMeta = getLearningTierMeta(learningTier);
   const guided = challenge.guidedByTier[learningTier];
   const step1 = guided.steps[0];
-  const step2 = guided.steps[1];
   const facts = getCompactFacts(challenge, learningTier, planetId);
 
   const isPlanetOllie = challenge.id === "skate-planet-ollie";
@@ -231,10 +271,12 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
   let compassLabel = "";
   let compassTone: "target" | "close" | "guide" = "guide";
   if (showCompass) {
+    const closeWindow =
+      effectiveTolerance === 0 ? 1 : effectiveTolerance * 2.15;
     if (absDiff <= effectiveTolerance) {
       compassLabel = "🎯 Right in the sweet spot! Ready to send!";
       compassTone = "target";
-    } else if (absDiff <= effectiveTolerance * 2.15) {
+    } else if (absDiff <= closeWindow) {
       compassLabel =
         diffFromTarget < 0
           ? "🔥 Super close — nudge a little higher"
@@ -275,21 +317,42 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
 
   // ── RUNNING STATE: Minimize to a sleek floating pill so kids see 95% 3D action! ──
   if (status === "running") {
+    const runningAction =
+      challenge.id === "bike-fraction-bridge"
+        ? "watch the planks hold!"
+        : challenge.id === "snow-algebra-gondola"
+          ? "watch the balance scale!"
+          : "watch gravity work!";
+    const runningValue =
+      challenge.answerDenominator !== undefined
+        ? `${Math.round(userValue)}/${challenge.answerDenominator}`
+        : `${formatAnswerNumber(userValue, challenge)} ${challenge.unit}`;
     return (
       <div className="walkthrough-running-pill" aria-live="polite">
         <span className="running-dot" />
         <span>
-          {sportMeta.icon} Testing{" "}
-          <strong>
-            {userValue.toFixed(challenge.step < 0.2 ? 1 : 0)} {challenge.unit}
-          </strong>{" "}
-          — watch gravity work!
+          {challengeIcon} Testing <strong>{runningValue}</strong> —{" "}
+          {runningAction}
         </span>
       </div>
     );
   }
 
   const showingResult = status === "finished" && currentOutcome !== null;
+  const liveVisualCaption =
+    challenge.id === "bike-fraction-bridge"
+      ? "🪵 Watch the planks snap across the canyon!"
+      : challenge.id === "snow-algebra-gondola"
+        ? "⚖️ Watch the balance beam tilt!"
+        : challenge.id === "surf-hollow-barrel"
+          ? "🌊 Watch the wave lip curl!"
+          : challenge.id === "surf-buoyancy-catch"
+            ? "🏄 Watch the board float or sink!"
+            : "🔵 Watch the blue landing arc move!";
+  const eqTemplateParts =
+    challenge.equationTemplate && challenge.equationTemplate.includes("?")
+      ? challenge.equationTemplate.split("?")
+      : null;
 
   return (
     <aside
@@ -480,9 +543,16 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
         /* ── STAGE 1: MEET THE PHYSICS (CLEAN & FRIENDLY!) ── */
         <div className="wt-body">
           <div className="wt-eyebrow">
-            {sportMeta.icon} {challenge.title} · {tierMeta.emoji} {tierMeta.label}
+            {challengeIcon} {challenge.title} · {tierMeta.emoji} {tierMeta.label}
           </div>
           <h3 className="wt-title">{guided.conceptHook}</h3>
+
+          {challenge.mathLibStory && (
+            <div className="wt-story-card">
+              <span className="wt-story-badge">📖 Adventure Mission</span>
+              <p className="wt-story-text">{challenge.mathLibStory}</p>
+            </div>
+          )}
 
           <div className="wt-facts-row">
             {facts.map((f) => (
@@ -594,16 +664,33 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
             </button>
           </div>
 
-          {/* Bold Math Question Prompt */}
-          <h3 className="wt-question">{guided.prompt}</h3>
+          {/* Bold Roadschool Atlas Adventure Story / Math Question Prompt */}
+          <h3 className="wt-question">
+            {challenge.mathLibStory ?? guided.prompt}
+          </h3>
 
-          {/* Highlighted Equation with "= ?" Box */}
+          {/* Highlighted Symbolic Equation Box with Exact "?" Slot(s) */}
           <div className="wt-math-equation-box">
             <span className="wt-eq-label">EQUATION</span>
             <div className="wt-eq-line">
-              <code>{guided.formula}</code>
-              <span className="wt-eq-equals">=</span>
-              <span className="wt-eq-blank">?</span>
+              {eqTemplateParts ? (
+                <span className="wt-eq-template">
+                  {eqTemplateParts.map((part, idx) => (
+                    <React.Fragment key={idx}>
+                      {part && <code>{part}</code>}
+                      {idx < eqTemplateParts.length - 1 && (
+                        <span className="wt-eq-blank">?</span>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </span>
+              ) : (
+                <>
+                  <code>{challenge.equationTemplate ?? guided.formula}</code>
+                  <span className="wt-eq-equals">=</span>
+                  <span className="wt-eq-blank">?</span>
+                </>
+              )}
             </div>
           </div>
 
@@ -629,12 +716,16 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
             </div>
           )}
 
-          {/* Direct Typed Math Answer Input + Synced Slider */}
+          {/* Direct Typed Math Answer Input (Fraction Blank when answerDenominator is set!) + Synced Slider */}
           <div className="wt-answer-row">
             <label className="wt-answer-label" htmlFor="wt-math-answer">
               Your Answer ({challenge.variableLabel}):
             </label>
-            <div className="wt-answer-input-wrap">
+            <div
+              className={`wt-answer-input-wrap ${
+                challenge.answerDenominator !== undefined ? "fraction-wrap" : ""
+              }`}
+            >
               <input
                 id="wt-math-answer"
                 type="number"
@@ -642,7 +733,12 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
                 min={challenge.min}
                 max={challenge.max}
                 step={challenge.step}
-                value={Number(userValue.toFixed(2))}
+                value={
+                  challenge.answerDenominator !== undefined ||
+                  challenge.step >= 1
+                    ? Math.round(userValue)
+                    : Number(userValue.toFixed(2))
+                }
                 onChange={(e) => {
                   const parsed = parseFloat(e.target.value);
                   if (Number.isFinite(parsed)) {
@@ -650,7 +746,18 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
                   }
                 }}
               />
-              <span className="wt-answer-unit">{challenge.unit}</span>
+              {challenge.answerDenominator !== undefined ? (
+                <>
+                  <span className="wt-frac-slash" aria-hidden="true">
+                    /
+                  </span>
+                  <span className="wt-frac-denom">
+                    {challenge.answerDenominator}
+                  </span>
+                </>
+              ) : (
+                <span className="wt-answer-unit">{challenge.unit}</span>
+              )}
             </div>
           </div>
 
@@ -666,11 +773,15 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
 
           <div className="wt-range-bounds">
             <span>
-              {challenge.min} {challenge.unit}
+              {challenge.answerDenominator !== undefined
+                ? `${challenge.min}/${challenge.answerDenominator}`
+                : `${challenge.min} ${challenge.unit}`}
             </span>
-            <span>🔵 Watch the blue landing arc move!</span>
+            <span>{liveVisualCaption}</span>
             <span>
-              {challenge.max} {challenge.unit}
+              {challenge.answerDenominator !== undefined
+                ? `${challenge.max}/${challenge.answerDenominator}`
+                : `${challenge.max} ${challenge.unit}`}
             </span>
           </div>
 
@@ -687,10 +798,18 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
                 type="button"
                 className="wt-load-exact-btn"
                 onClick={() =>
-                  onChangeValue(Number(exactForDisplay.toFixed(2)))
+                  onChangeValue(
+                    challenge.answerDenominator !== undefined ||
+                      challenge.step >= 1
+                      ? Math.round(exactForDisplay)
+                      : Number(exactForDisplay.toFixed(2))
+                  )
                 }
               >
-                Fill in {exactForDisplay.toFixed(2)} {challenge.unit}
+                Fill in{" "}
+                {challenge.answerDenominator !== undefined
+                  ? `${Math.round(exactForDisplay)}/${challenge.answerDenominator}`
+                  : `${formatAnswerNumber(exactForDisplay, challenge)} ${challenge.unit}`}
               </button>
             </div>
           )}

@@ -182,6 +182,12 @@ const SPORT_ICON: Record<ChallengeSport, string> = {
   bike: "🚵"
 };
 
+function getChallengeIcon(challenge: ChallengeSpec): string {
+  if (challenge.id === "bike-fraction-bridge") return "🌉";
+  if (challenge.id === "snow-algebra-gondola") return "⚖️";
+  return SPORT_ICON[challenge.sport];
+}
+
 const SPORT_LABEL: Record<ChallengeSport, string> = {
   skate: "Skate Lab",
   snow: "SnowLab",
@@ -642,7 +648,7 @@ export const App: React.FC = () => {
                     const earned = bestStars[c.id] ?? 0;
                     return (
                       <option key={c.id} value={c.id}>
-                        {SPORT_ICON[c.sport]} {c.title}
+                        {getChallengeIcon(c)} {c.title}
                         {earned > 0 ? ` (${"★".repeat(earned)})` : ""}
                       </option>
                     );
@@ -1158,12 +1164,13 @@ export const App: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* All 7 Built-In Guided 3D Physics Experiments */}
+                  {/* All 9 Built-In Guided 3D Physics & Adventure Math Experiments */}
                   <div className="experiments-grid">
                     {CHALLENGE_LIST.map((ch) => {
                       const stars = bestStars[ch.id] ?? 0;
                       const tierGuided = ch.guidedByTier[learningTier];
                       const skillMastery = masteryBySkillId.get(ch.skillId);
+                      const chIcon = getChallengeIcon(ch);
                       return (
                         <article
                           key={ch.id}
@@ -1173,7 +1180,7 @@ export const App: React.FC = () => {
                             <span
                               className={`exp-sport-pill sport-${ch.sport}`}
                             >
-                              {SPORT_ICON[ch.sport]} {SPORT_LABEL[ch.sport]}
+                              {chIcon} {SPORT_LABEL[ch.sport]}
                             </span>
                             <span className="exp-tier-pill">
                               {activeTierMeta.emoji} {activeTierMeta.label}

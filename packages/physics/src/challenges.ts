@@ -109,9 +109,11 @@ export type ChallengeId =
   | "skate-planet-ollie"
   | "snow-park-sweet-spot"
   | "snow-energy-drop"
+  | "snow-algebra-gondola"
   | "surf-hollow-barrel"
   | "surf-buoyancy-catch"
-  | "bike-canyon-drop";
+  | "bike-canyon-drop"
+  | "bike-fraction-bridge";
 
 export interface ChallengeEvaluation {
   passed: boolean;
@@ -141,6 +143,9 @@ export interface ChallengeSpec {
   readonly exactAnswer: number;
   readonly tolerance: number;
   readonly formulaDisplay: string;
+  readonly mathLibStory?: string;
+  readonly answerDenominator?: number;
+  readonly equationTemplate?: string;
   readonly hints: readonly string[];
   readonly params: Readonly<Record<string, number>>;
   readonly guidedByTier: Readonly<Record<LearningTier, TierCurriculum>>;
@@ -161,23 +166,30 @@ function createEvaluator(
   tolerance: number,
   unit: string
 ): (userValue: number) => ChallengeEvaluation {
+  const fmtVal = (v: number): string =>
+    tolerance === 0 && Number.isInteger(v) ? String(v) : v.toFixed(2);
+
   return (userValue: number): ChallengeEvaluation => {
     const errorAbs = Math.abs(userValue - exactAnswer);
     const errorPct =
       Math.abs(exactAnswer) > 1e-9 ? (errorAbs / Math.abs(exactAnswer)) * 100 : 0;
-    const passed = errorAbs <= tolerance;
+    const passed = tolerance === 0 ? errorAbs < 1e-9 : errorAbs <= tolerance;
 
     let direction: "exact" | "too_low" | "too_high" = "exact";
-    if (errorAbs > tolerance * 0.15) {
+    if (errorAbs > (tolerance === 0 ? 1e-9 : tolerance * 0.15)) {
       direction = userValue < exactAnswer ? "too_low" : "too_high";
     }
 
     let stars: 0 | 1 | 2 | 3;
-    if (errorAbs <= tolerance * 0.5 || errorPct <= 1.0) {
+    if (
+      passed &&
+      (errorAbs <= (tolerance === 0 ? 1e-9 : tolerance * 0.5) ||
+        errorPct <= 1.0)
+    ) {
       stars = 3;
     } else if (passed) {
       stars = 2;
-    } else if (errorAbs <= tolerance * 2) {
+    } else if (tolerance > 0 && errorAbs <= tolerance * 2) {
       stars = 1;
     } else {
       stars = 0;
@@ -185,13 +197,13 @@ function createEvaluator(
 
     let feedback: string;
     if (stars === 3) {
-      feedback = `Bullseye! ${userValue.toFixed(2)} ${unit} is within ${errorPct.toFixed(1)}% of the exact physics solution (${exactAnswer.toFixed(2)} ${unit}).`;
+      feedback = `Bullseye! ${fmtVal(userValue)} ${unit} is within ${errorPct.toFixed(1)}% of the exact physics solution (${fmtVal(exactAnswer)} ${unit}).`;
     } else if (stars === 2) {
-      feedback = `Clean stomp! ${userValue.toFixed(2)} ${unit} clears the tolerance window (exact: ${exactAnswer.toFixed(2)} ${unit}).`;
+      feedback = `Clean stomp! ${fmtVal(userValue)} ${unit} clears the tolerance window (exact: ${fmtVal(exactAnswer)} ${unit}).`;
     } else if (direction === "too_low") {
-      feedback = `Too low by ${errorAbs.toFixed(2)} ${unit} (${errorPct.toFixed(1)}%). Increase your value and re-check the equation.`;
+      feedback = `Too low by ${fmtVal(errorAbs)} ${unit} (${errorPct.toFixed(1)}%). Increase your value and re-check the equation.`;
     } else {
-      feedback = `Too high by ${errorAbs.toFixed(2)} ${unit} (${errorPct.toFixed(1)}%). Dial it back and re-check the equation.`;
+      feedback = `Too high by ${fmtVal(errorAbs)} ${unit} (${errorPct.toFixed(1)}%). Dial it back and re-check the equation.`;
     }
 
     return {
@@ -213,25 +225,34 @@ function createTierEvaluator(
   unit: string,
   guidedByTier: Readonly<Record<LearningTier, TierCurriculum>>
 ): (userValue: number, tier: LearningTier) => ChallengeEvaluation {
+  const fmtVal = (v: number): string =>
+    baseTolerance === 0 && Number.isInteger(v) ? String(v) : v.toFixed(2);
+
   return (userValue: number, tier: LearningTier): ChallengeEvaluation => {
     const tierSpec = guidedByTier[tier];
     const effectiveTolerance = baseTolerance * tierSpec.toleranceMult;
     const errorAbs = Math.abs(userValue - exactAnswer);
     const errorPct =
       Math.abs(exactAnswer) > 1e-9 ? (errorAbs / Math.abs(exactAnswer)) * 100 : 0;
-    const passed = errorAbs <= effectiveTolerance;
+    const passed =
+      effectiveTolerance === 0 ? errorAbs < 1e-9 : errorAbs <= effectiveTolerance;
 
     let direction: "exact" | "too_low" | "too_high" = "exact";
-    if (errorAbs > effectiveTolerance * 0.15) {
+    if (errorAbs > (effectiveTolerance === 0 ? 1e-9 : effectiveTolerance * 0.15)) {
       direction = userValue < exactAnswer ? "too_low" : "too_high";
     }
 
     let stars: 0 | 1 | 2 | 3;
-    if (errorAbs <= effectiveTolerance * 0.5 || errorPct <= 1.0) {
+    if (
+      passed &&
+      (errorAbs <=
+        (effectiveTolerance === 0 ? 1e-9 : effectiveTolerance * 0.5) ||
+        errorPct <= 1.0)
+    ) {
       stars = 3;
     } else if (passed) {
       stars = 2;
-    } else if (errorAbs <= effectiveTolerance * 2) {
+    } else if (effectiveTolerance > 0 && errorAbs <= effectiveTolerance * 2) {
       stars = 1;
     } else {
       stars = 0;
@@ -239,13 +260,13 @@ function createTierEvaluator(
 
     let feedback: string;
     if (stars === 3) {
-      feedback = `${tierSpec.successCoach} (${userValue.toFixed(2)} ${unit} is within ${errorPct.toFixed(1)}% of exact ${exactAnswer.toFixed(2)} ${unit}.)`;
+      feedback = `${tierSpec.successCoach} (${fmtVal(userValue)} ${unit} is within ${errorPct.toFixed(1)}% of exact ${fmtVal(exactAnswer)} ${unit}.)`;
     } else if (stars === 2) {
-      feedback = `${tierSpec.successCoach} (${userValue.toFixed(2)} ${unit} hits the target zone; exact: ${exactAnswer.toFixed(2)} ${unit}.)`;
+      feedback = `${tierSpec.successCoach} (${fmtVal(userValue)} ${unit} hits the target zone; exact: ${fmtVal(exactAnswer)} ${unit}.)`;
     } else if (direction === "too_low") {
-      feedback = `${tierSpec.tooLowCoach} (Short by ${errorAbs.toFixed(2)} ${unit}, ${errorPct.toFixed(1)}%.)`;
+      feedback = `${tierSpec.tooLowCoach} (Short by ${fmtVal(errorAbs)} ${unit}, ${errorPct.toFixed(1)}%.)`;
     } else {
-      feedback = `${tierSpec.tooHighCoach} (Over by ${errorAbs.toFixed(2)} ${unit}, ${errorPct.toFixed(1)}%.)`;
+      feedback = `${tierSpec.tooHighCoach} (Over by ${fmtVal(errorAbs)} ${unit}, ${errorPct.toFixed(1)}%.)`;
     }
 
     return {
@@ -355,6 +376,71 @@ export function solveBikeCanyonDrop(
     minRollOffSpeedMs,
     impactVerticalSpeedMs,
     impactSpeedMs
+  };
+}
+
+export interface FractionBridgeSolution {
+  denominator: number;
+  existingNum: number;
+  targetNum: number;
+  missingPlanks: number;
+  fractionDisplay: string;
+}
+
+/**
+ * Analytical solver for `bike-fraction-bridge`: computes the exact integer
+ * count of `1/denominator` planks required to span from `existingNum` to `targetNum`.
+ */
+export function solveFractionBridge(
+  denominator = 8,
+  existingNum = 3,
+  targetNum = 8
+): FractionBridgeSolution {
+  const safeDenom = Math.max(1, Math.round(denominator));
+  const missingPlanks = targetNum - existingNum;
+  return {
+    denominator: safeDenom,
+    existingNum,
+    targetNum,
+    missingPlanks,
+    fractionDisplay: `${missingPlanks}/${safeDenom}`
+  };
+}
+
+export interface LinearAlgebraBalanceSolution {
+  leftCoeffA: number;
+  leftConstB: number;
+  rightCoeffC: number;
+  rightConstD: number;
+  netCoeff: number;
+  netConst: number;
+  exactX: number;
+  balancedWeightKg: number;
+}
+
+/**
+ * Analytical solver for `snow-algebra-gondola`: solves the linear balance
+ * equation `leftCoeffA * x + leftConstB = rightCoeffC * x + rightConstD`.
+ */
+export function solveLinearAlgebraBalance(
+  leftCoeffA = 2,
+  leftConstB = 4,
+  rightCoeffC = 0,
+  rightConstD = 14
+): LinearAlgebraBalanceSolution {
+  const netCoeff = leftCoeffA - rightCoeffC;
+  const netConst = rightConstD - leftConstB;
+  const exactX = Math.abs(netCoeff) > 1e-9 ? netConst / netCoeff : 0;
+  const balancedWeightKg = leftCoeffA * exactX + leftConstB;
+  return {
+    leftCoeffA,
+    leftConstB,
+    rightCoeffC,
+    rightConstD,
+    netCoeff,
+    netConst,
+    exactX,
+    balancedWeightKg
   };
 }
 
@@ -2079,6 +2165,807 @@ const BIKE_CANYON_DROP_GUIDED: Readonly<Record<LearningTier, TierCurriculum>> = 
   }
 };
 
+// ---------------------------------------------------------------------------
+// Roadschool Atlas `mathLibs` Rotating Story Pools & Symbolic Formatters
+// ---------------------------------------------------------------------------
+
+function pickStoryBySeed(seed: number, templates: readonly string[]): string {
+  const n = templates.length;
+  const idx = ((Math.floor(seed) % n) + n) % n;
+  return templates[idx];
+}
+
+function isSwappedUnknownSeed(seed: number): boolean {
+  return ((Math.floor(seed) % 3) + 3) % 3 === 2;
+}
+
+function formatLinearSide(coeff: number, constant: number, sym: string): string {
+  if (coeff === 0) {
+    return constant < 0 ? `−${Math.abs(constant)}` : String(constant);
+  }
+  const coeffPart =
+    coeff === 1 ? sym : sym === "?" ? `${coeff}·?` : `${coeff}${sym}`;
+  if (constant === 0) return coeffPart;
+  return constant > 0
+    ? `${coeffPart} + ${constant}`
+    : `${coeffPart} − ${Math.abs(constant)}`;
+}
+
+function buildSkate10StairStory(
+  seed: number,
+  stairCount: number,
+  dropStr: string,
+  gapStr: string
+): string {
+  return pickStoryBySeed(seed, [
+    `Snowflake is filming a golden-hour skate line at Venice Beach Plaza over a ${stairCount}-stair set (${dropStr} m tall, ${gapStr} m long) — dial the exact roll-off speed to clear the bottom step!`,
+    `Marshy spotted a fresh ${stairCount}-stair concrete drop (${dropStr} m down, ${gapStr} m across) in Downtown Moab and bet a smoothie you can solve the roll-off speed before sending it!`,
+    `Zoe set up slow-mo cameras at Embarcadero to capture a clean roll-off over ${stairCount} stairs (${dropStr} m drop, ${gapStr} m gap) — lock in the velocity before the deck leaves the ledge!`,
+    `Kai is warming up at Hollywood High's ${stairCount}-stair set (${dropStr} m drop, ${gapStr} m span) and needs your kinematics calculation to stomp the flat landing!`,
+    `Milo rolled up to Barcelona MACBA's marble ${stairCount}-stair gap (${dropStr} m vertical, ${gapStr} m horizontal) — solve the exact horizontal launch speed so the wheels never clip!`
+  ]);
+}
+
+function buildSkatePlanetOllieStory(
+  seed: number,
+  massKg: number,
+  hStr: string,
+  moonHStr: string
+): string {
+  return pickStoryBySeed(seed, [
+    `Snowflake packed a ${massKg} kg space-suit skateboard to pop a ${hStr} m Earth handrail — solve the upward impulse before blasting off to Moon Crater Park (${moonHStr} m apex)!`,
+    `Marshy bet Mission Control that a ${massKg} kg skater's exact ${hStr} m Earth ollie impulse will launch ${moonHStr} m high on the Moon — calculate the pop impulse to prove it!`,
+    `Zoe rigged force plates under a ${hStr} m rail at Pasadena Jet Lab for a ${massKg} kg skater — compute the exact tail-pop impulse J = m·v_y before toggling Moon gravity!`,
+    `Kai is testing lunar skatepark blueprints: find the vertical impulse for a ${massKg} kg skater clearing ${hStr} m on Earth, then watch that exact push soar ${moonHStr} m on the Moon!`,
+    `Milo challenged the Roadschool crew to dial the exact pop impulse for a ${massKg} kg skater over a ${hStr} m rail — nail it on Earth, then launch to ${moonHStr} m under Lunar gravity!`
+  ]);
+}
+
+function buildSnowParkSweetSpotStory(
+  seed: number,
+  angleDeg: number,
+  rangeStr: string
+): string {
+  return pickStoryBySeed(seed, [
+    `Snowflake is dropping into Whistler Blackcomb's ${angleDeg}° park kicker aimed at a ${rangeStr} m tabletop sweet spot — solve the exact lip speed so you never knuckle!`,
+    `Marshy waxed the skis at Breckenridge Freeway for a ${angleDeg}° jump across a ${rangeStr} m tabletop — calculate the takeoff speed to land right in the soft transition!`,
+    `Zoe is coaching the alpine freestyle crew at Zermatt Glacier Park on a ${angleDeg}° kicker (${rangeStr} m landing) — lock in the projectile speed before dropping in!`,
+    `Kai is eyeing the golden-hour ${angleDeg}° booter at Aspen Buttermilk spanning ${rangeStr} m — compute the sweet-spot lip velocity for a butter-smooth stomp!`,
+    `Milo sketched the parabola for Telluride Superpark's ${angleDeg}° tabletop (${rangeStr} m target) — solve the takeoff speed before the patrol drops the rope!`
+  ]);
+}
+
+function buildSnowEnergyDropStory(
+  seed: number,
+  slopeDeg: number,
+  vStr: string
+): string {
+  return pickStoryBySeed(seed, [
+    `Snowflake needs exactly ${vStr} m/s at the Whistler jump lip on a glassy ${slopeDeg}° in-run — place the start gate at the exact ramp distance using energy conservation!`,
+    `Marshy is setting the race start gate on Breckenridge Peak 8's ${slopeDeg}° chute to hit ${vStr} m/s at the bottom — calculate how far uphill to clip in!`,
+    `Zoe measured a frictionless ${slopeDeg}° glacier ramp at Chamonix and needs ${vStr} m/s right at the takeoff lip — solve the exact slope distance d!`,
+    `Kai is tuning Mammoth Unbound's ${slopeDeg}° drop-in ramp so riders arrive at ${vStr} m/s without a single pole push — compute the exact start-gate height and ramp distance!`,
+    `Milo is mapping Jackson Hole's ${slopeDeg}° snow in-run for a ${vStr} m/s lip target — trade gravitational height for pure kinetic speed!`
+  ]);
+}
+
+function buildSurfHollowBarrelStory(
+  seed: number,
+  heightStr: string,
+  slopeStr: string
+): string {
+  return pickStoryBySeed(seed, [
+    `Snowflake is checking the dawn buoy at Mavericks as a ${heightStr} m swell approaches a ${slopeStr} reef — solve the swell period T that pitches into a hollow barrel!`,
+    `Marshy paddled out at Pipeline Reef (slope ${slopeStr}) watching ${heightStr} m sets march in — dial the exact groundswell period to lock in a plunging ξ = 1.50 tube!`,
+    `Zoe is forecasting a ${heightStr} m South Pacific swell hitting Teahupo'o's ${slopeStr} coral shelf — calculate the period T that throws a clean hollow lip!`,
+    `Kai charted a ${heightStr} m swell rolling over Cloudbreak Fiji (seabed slope ${slopeStr}) — invert Airy dispersion to find the magic barrel period!`,
+    `Milo tuned the wave-tank reef to slope ${slopeStr} with ${heightStr} m deep-water swell — solve the swell period T for an all-time hollow plunging barrel!`
+  ]);
+}
+
+function buildSurfBuoyancyCatchStory(
+  seed: number,
+  massKg: number,
+  supportPct: number
+): string {
+  return pickStoryBySeed(seed, [
+    `Snowflake is custom-shaping a shortboard in the Mavericks Shaping Bay for a ${massKg} kg surfer who wants ${supportPct}% buoyant float — solve the exact board volume in Liters!`,
+    `Marshy fired up the foam planer at North Shore Boardworks for a ${massKg} kg charger needing ${supportPct}% weight support in salty ocean water — dial the exact Liters!`,
+    `Zoe is designing a travel quiver at Venice Beach Glassing Room for a ${massKg} kg surfer aiming for ${supportPct}% buoyant lift — use Archimedes' principle to nail the volume!`,
+    `Kai measured seawater density at Encinitas Surf Lab (1025 kg/m³) for a ${massKg} kg surfer requesting ${supportPct}% buoyant float — calculate the minimum foam Liters!`,
+    `Milo is helping Byron Bay Shapers carve a crisp shortboard for a ${massKg} kg rider targeting ${supportPct}% seawater buoyancy — solve the board volume before glassing!`
+  ]);
+}
+
+function buildBikeCanyonDropStory(
+  seed: number,
+  dropStr: string,
+  gapStr: string,
+  catchSlopeDeg: number
+): string {
+  return pickStoryBySeed(seed, [
+    `Snowflake rolled up to the Virgin Red Rocks Rampage deck (${dropStr} m high) staring across a ${gapStr} m canyon onto a ${catchSlopeDeg}° catch-slope — solve the exact roll-off speed!`,
+    `Marshy is scouting Moab's legendary red-rock drop (${dropStr} m cliff, ${gapStr} m gap, ${catchSlopeDeg}° landing) — calculate the launch speed before releasing the brakes!`,
+    `Zoe tuned the suspension at Whistler Crankworx for a ${dropStr} m timber drop over a ${gapStr} m canyon onto a ${catchSlopeDeg}° dirt transition — nail the clearance speed!`,
+    `Kai is filming a desert freeride line at Sedona Mesa (${dropStr} m vertical drop, ${gapStr} m horizontal gap) — compute v₀ so both tires kiss the ${catchSlopeDeg}° catch-slope!`,
+    `Milo mapped Hurricane Cliffs' ${dropStr} m sandstone cliff deck spanning ${gapStr} m to a ${catchSlopeDeg}° landing — solve the horizontal speed to stomp the canyon!`
+  ]);
+}
+
+function buildBikeFractionBridgeStory(
+  seed: number,
+  modeCode: number,
+  denom: number,
+  existingNum: number,
+  bridgeLengthM: number,
+  aNum: number,
+  aDen: number,
+  bNum: number,
+  bDen: number
+): string {
+  const lenStr = bridgeLengthM.toFixed(1);
+  if (modeCode === 0) {
+    return pickStoryBySeed(seed, [
+      `Snowflake's trail crew already bolted ${existingNum}/${denom} of the ${lenStr} m Moab Red-Rock Bridge — snap in the missing 1/${denom} planks so the mountain bikes can cross!`,
+      `Marshy reached the Virgin Canyon Timber Crossing (${lenStr} m span) where ${existingNum}/${denom} of the deck is built — solve how many 1/${denom} planks complete the whole bridge!`,
+      `Zoe is rebuilding Sedona Sandstone Gorge's ${lenStr} m bike bridge with ${existingNum}/${denom} already laid — how many more 1/${denom} cedar planks finish 1 full span?`,
+      `Kai hauled fresh cedar planks up Whistler Creek (${lenStr} m gorge): ${existingNum}/${denom} of the crossing is done — calculate the missing 1/${denom} planks!`,
+      `Milo inspected Fruita Rim Bridge (${lenStr} m wide) and counted ${existingNum}/${denom} planks locked in — snap the exact missing 1/${denom} planks to open the trail!`
+    ]);
+  }
+  if (modeCode === 1) {
+    return pickStoryBySeed(seed, [
+      `Snowflake's glowing laser guide beam marks ${aNum}/${aDen} of the ${lenStr} m Moab canyon bridge — find how many 1/${denom} planks match that exact equivalent fraction!`,
+      `Marshy's blueprint at Virgin Red Rocks specifies a ${aNum}/${aDen} timber truss ratio across a ${denom}-slot bridge — calculate the exact count of 1/${denom} planks!`,
+      `Zoe aligned a ${aNum}/${aDen} structural guide beam across Sedona Gorge's ${denom}-plank frame — solve the equivalent numerator over ${denom}!`,
+      `Kai is matching Whistler Trail Crew's ${aNum}/${aDen} ramp slope ratio using precision 1/${denom} bridge planks — how many planks lock into the guide?`,
+      `Milo checked the Moab canyon engineering specs: ${aNum}/${aDen} must equal ?/${denom} across the ${lenStr} m span — bolt in the exact number of planks!`
+    ]);
+  }
+  if (modeCode === 2) {
+    return pickStoryBySeed(seed, [
+      `Snowflake laid a ${aNum}/${aDen} steel beam and Marshy bolted a ${bNum}/${bDen} cedar beam across Moab Canyon (${lenStr} m) — how many 1/${denom} planks finish the remaining gap to 1 whole?`,
+      `Zoe joined a ${aNum}/${aDen} deck section with a ${bNum}/${bDen} section over Virgin Red Rocks — convert to ${denom}ths and snap in the remaining 1/${denom} planks!`,
+      `Kai spanned ${aNum}/${aDen} + ${bNum}/${bDen} of Sedona Gorge's ${lenStr} m bike bridge — solve how many 1/${denom} planks complete the full crossing!`,
+      `Milo combined a ${aNum}/${aDen} approach beam and a ${bNum}/${bDen} mid-beam at Whistler Canyon — find the missing 1/${denom} planks to reach 1 whole bridge!`,
+      `Roadschool Trail Crew placed ${aNum}/${aDen} and ${bNum}/${bDen} beams over Fruita Rim (${lenStr} m) — solve the exact count of 1/${denom} planks to finish the deck!`
+    ]);
+  }
+  return pickStoryBySeed(seed, [
+    `Snowflake engaged a compound MTB drivetrain reduction of (${aNum}/${aDen}) × (${bNum}/${bDen}) to hoist the ${lenStr} m Moab Canyon Bridge — express the exact torque fraction over ${denom}!`,
+    `Marshy tuned a two-stage pulley rig multiplying (${aNum}/${aDen}) × (${bNum}/${bDen}) at Virgin Red Rocks — how many 1/${denom} plank units does the compound fraction equal?`,
+    `Zoe calculated a compound gear-ratio load of (${aNum}/${aDen}) × (${bNum}/${bDen}) across Sedona Gorge's ${denom}-slot bridge — solve the exact numerator over ${denom}!`,
+    `Kai coupled a ${aNum}/${aDen} chainring step with a ${bNum}/${bDen} cassette step on Whistler's timber truss — snap the exact number of 1/${denom} planks matching their product!`,
+    `Milo verified the dual-stage suspension leverage (${aNum}/${aDen}) × (${bNum}/${bDen}) for Fruita Canyon Bridge — convert the product cleanly to ?/${denom}!`
+  ]);
+}
+
+function buildSnowAlgebraGondolaStory(
+  seed: number,
+  algebraEq: string
+): string {
+  return pickStoryBySeed(seed, [
+    `Snowflake is loading mystery alpine rescue crates (x kg each) onto the Whistler Gondola Balance Scale so ${algebraEq} — solve x to level the beam!`,
+    `Marshy needs to balance Breckenridge's Summit Supply Gondola before the storm rolls in: the live cable scale reads ${algebraEq} — find each mystery crate's weight x!`,
+    `Zoe is calibrating Zermatt's Alpine Tram counterweights where the left and right pans balance at ${algebraEq} — solve the mystery crate weight x in kg!`,
+    `Kai checked the Telluride Ski Patrol gondola beam reading ${algebraEq} — unlock the exact integer mass x (kg) of each mystery gear crate so the lift clears safety!`,
+    `Milo loaded Aspen Ajax Gondola's twin pans so ${algebraEq} — isolate x to find the exact weight of one mystery snow-patrol crate!`
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// Shared 4-Tier Guided Curricula Builders for the 2 Math Adventure Labs
+// ---------------------------------------------------------------------------
+
+interface FractionBridgeGuidedInput {
+  denominator: number;
+  existingNum: number;
+  targetNum: number;
+  exactAnswer: number;
+  bridgeLengthM: number;
+  helperFracANum: number;
+  helperFracADen: number;
+  helperFracBNum: number;
+  helperFracBDen: number;
+  modeCode: number;
+  equationTemplate: string;
+}
+
+function buildFractionBridgeGuided(
+  cfg: FractionBridgeGuidedInput
+): Readonly<Record<LearningTier, TierCurriculum>> {
+  const {
+    denominator,
+    existingNum,
+    targetNum,
+    exactAnswer,
+    bridgeLengthM,
+    helperFracANum,
+    helperFracADen,
+    helperFracBNum,
+    helperFracBDen,
+    modeCode,
+    equationTemplate
+  } = cfg;
+  const lenStr = bridgeLengthM.toFixed(1);
+  const scaleFactor =
+    helperFracADen > 0 ? roundTo(denominator / helperFracADen, 2) : 1;
+  const partAInDenom =
+    helperFracADen > 0 ? Math.round((helperFracANum * denominator) / helperFracADen) : 0;
+  const partBInDenom =
+    helperFracBDen > 0 ? Math.round((helperFracBNum * denominator) / helperFracBDen) : 0;
+  const prodNum = helperFracANum * helperFracBNum;
+  const prodDen = helperFracADen * helperFracBDen;
+  const scaleCollege = prodDen > 0 ? roundTo(denominator / prodDen, 2) : 1;
+
+  const modeSummary =
+    modeCode === 0
+      ? `${existingNum}/${denominator} of the ${lenStr} m canyon bridge is already built — solve ${equationTemplate} to complete 1 whole!`
+      : modeCode === 1
+        ? `Match the glowing ${helperFracANum}/${helperFracADen} guide beam across the ${lenStr} m canyon using 1/${denominator} planks: solve ${equationTemplate}!`
+        : modeCode === 2
+          ? `Two helper beams (${helperFracANum}/${helperFracADen} and ${helperFracBNum}/${helperFracBDen}) already span part of the ${lenStr} m canyon — solve ${equationTemplate}!`
+          : `Multiply the compound gear-reduction fractions (${helperFracANum}/${helperFracADen}) × (${helperFracBNum}/${helperFracBDen}) and express over ${denominator}: solve ${equationTemplate}!`;
+
+  const workedElementary =
+    modeCode === 0
+      ? `1) A full bridge cut into ${denominator} equal planks is ${denominator}/${denominator} = 1 whole.\n2) ${existingNum}/${denominator} planks are already bolted down.\n3) Subtract the numerators: ${denominator} − ${existingNum} = ${exactAnswer}, so you need ${exactAnswer}/${denominator} planks!`
+      : `1) Count how many 1/${denominator} planks fill the target zone (${targetNum}/${denominator}) minus the ${existingNum}/${denominator} already built.\n2) ${targetNum} − ${existingNum} = ${exactAnswer} planks.\n3) Exact answer: ${exactAnswer}/${denominator}!`;
+
+  const workedMiddle =
+    modeCode === 1
+      ? `1) Compare denominators: ${helperFracADen} × ${scaleFactor} = ${denominator}.\n2) Multiply the numerator by the same factor ${scaleFactor}: ${helperFracANum} × ${scaleFactor} = ${exactAnswer}.\n3) Check: ${helperFracANum}/${helperFracADen} = ${exactAnswer}/${denominator}!`
+      : modeCode === 2
+        ? `1) Convert both helper beams to denominator ${denominator}: ${helperFracANum}/${helperFracADen} = ${partAInDenom}/${denominator} and ${helperFracBNum}/${helperFracBDen} = ${partBInDenom}/${denominator}.\n2) Add existing planks: ${partAInDenom}/${denominator} + ${partBInDenom}/${denominator} = ${existingNum}/${denominator}.\n3) Subtract from 1 whole (${denominator}/${denominator}): ${denominator} − ${existingNum} = ${exactAnswer}, giving ${exactAnswer}/${denominator}!`
+        : workedElementary;
+
+  const workedHigh =
+    modeCode === 1
+      ? `1) Cross-multiply the proportion ${helperFracANum}/${helperFracADen} = ?/${denominator}: ${helperFracADen}·? = ${helperFracANum} × ${denominator} = ${helperFracANum * denominator}.\n2) Divide by ${helperFracADen}: ? = ${helperFracANum * denominator} ÷ ${helperFracADen} = ${exactAnswer}.\n3) Ratio check: ${exactAnswer}/${denominator} simplifies exactly to ${helperFracANum}/${helperFracADen}!`
+      : workedMiddle;
+
+  const workedCollege =
+    modeCode === 3
+      ? `1) Multiply numerators and denominators: (${helperFracANum} × ${helperFracBNum}) / (${helperFracADen} × ${helperFracBDen}) = ${prodNum}/${prodDen}.\n2) Rescale to denominator ${denominator}: (${prodNum}/${prodDen}) × ${denominator} = ${exactAnswer} (scale factor ${scaleCollege}).\n3) Exact compound ratio: ${exactAnswer}/${denominator}!`
+      : workedHigh;
+
+  return {
+    elementary: {
+      tier: "elementary",
+      conceptHook:
+        "Every bridge plank is an equal-sized fraction piece (1/" +
+        denominator +
+        ") — line up enough equal planks side-by-side and you span 1 whole canyon!",
+      prompt: modeSummary,
+      formula: equationTemplate,
+      steps: [
+        {
+          stepNumber: 1,
+          title: "What Makes 1 Whole Bridge?",
+          instruction: `Look at how the ${lenStr} m canyon bridge is sliced into ${denominator} equal plank slots.`,
+          checkPrompt: `If a canyon bridge is divided into ${denominator} equal plank slots, which fraction equals 1 FULL bridge?`,
+          checkChoices: [
+            {
+              label: `${denominator}/${denominator} (all ${denominator} equal planks!)`,
+              isCorrect: true,
+              explanation: `Spot on! When the top number (numerator) matches the bottom number (denominator), ${denominator}/${denominator} equals 1 complete bridge!`
+            },
+            {
+              label: `1/${denominator} (just a single plank)`,
+              isCorrect: false,
+              explanation: `1/${denominator} is only ONE plank — your mountain bike would tumble straight into the canyon!`
+            },
+            {
+              label: `${denominator}/1 (${denominator} whole bridges stacked!)`,
+              isCorrect: false,
+              explanation: `With 1 on the bottom, ${denominator}/1 means ${denominator} full bridges, not 1 bridge sliced into ${denominator} planks!`
+            }
+          ]
+        },
+        {
+          stepNumber: 2,
+          title: "Count the Missing Planks",
+          instruction: `Solve ${equationTemplate} to find the exact whole number of 1/${denominator} planks, then dial the Missing Planks slider to ${exactAnswer}!`
+        },
+        {
+          stepNumber: 3,
+          title: "Drop the Planks & Ride Across!",
+          instruction:
+            "Hit 🚀 SEND IT! Watch your timber planks snap into place across the canyon so the mountain biker can roll cleanly across!"
+        }
+      ],
+      workedSolution: workedElementary,
+      toleranceMult: 2.2,
+      tooLowCoach: `Too few planks — there's still a gap in the canyon bridge! Re-check ${equationTemplate}.`,
+      tooHighCoach: `Too many planks — they're piling past the target mark! Re-check ${equationTemplate}.`,
+      successCoach: `Bridge locked in! ${exactAnswer}/${denominator} completed the canyon crossing cleanly!`
+    },
+    middle: {
+      tier: "middle",
+      conceptHook:
+        modeCode === 1
+          ? "Equivalent fractions represent the exact same length along the canyon—multiplying numerator and denominator by the same scale factor keeps the ratio unchanged!"
+          : "Before adding or subtracting fractions with different denominators, rewrite each beam over the common denominator so every plank is the exact same size!",
+      prompt: modeSummary,
+      formula: equationTemplate,
+      steps: [
+        {
+          stepNumber: 1,
+          title:
+            modeCode === 1
+              ? "Equivalent Fraction Scale Check"
+              : "Common Denominator Check",
+          instruction:
+            modeCode === 1
+              ? `Check how scaling ${helperFracANum}/${helperFracADen} to denominator ${denominator} preserves bridge length.`
+              : `Check why we convert beams to denominator ${denominator} before adding planks.`,
+          checkPrompt:
+            modeCode === 1
+              ? `To rewrite ${helperFracANum}/${helperFracADen} with denominator ${denominator} without changing its value, what must you multiply the numerator by?`
+              : `Why can't you just add the numerators directly when two beams have different denominators?`,
+          checkChoices:
+            modeCode === 1
+              ? [
+                  {
+                    label: `Multiply top and bottom by the same factor (${scaleFactor}), keeping the value equal!`,
+                    isCorrect: true,
+                    explanation: `Exactly! Multiplying by ${scaleFactor}/${scaleFactor} = 1 preserves the exact fraction length: ${helperFracANum}×${scaleFactor} = ${exactAnswer} over ${denominator}!`
+                  },
+                  {
+                    label: `Add ${denominator - helperFracADen} to both the numerator and denominator`,
+                    isCorrect: false,
+                    explanation:
+                      "Adding the same number to top and bottom changes the fraction's ratio — always MULTIPLY top and bottom by the same factor!"
+                  },
+                  {
+                    label: `Keep the numerator as ${helperFracANum} and only change the bottom to ${denominator}`,
+                    isCorrect: false,
+                    explanation: `Changing only the denominator shrinks the plank size without adding more planks, giving a smaller fraction!`
+                  }
+                ]
+              : [
+                  {
+                    label:
+                      "Because different denominators mean different plank sizes — you must match denominators first!",
+                    isCorrect: true,
+                    explanation: `Yes! Converting every section into 1/${denominator} planks makes every piece the exact same size so numerators add cleanly!`
+                  },
+                  {
+                    label: "You should always add denominators together instead.",
+                    isCorrect: false,
+                    explanation:
+                      "Never add denominators! Find a common denominator so all planks share one unit size."
+                  },
+                  {
+                    label: "You can ignore denominators whenever the total is 1.",
+                    isCorrect: false,
+                    explanation:
+                      "The denominator tells you how many planks make 1 whole — it's essential!"
+                  }
+                ]
+        },
+        {
+          stepNumber: 2,
+          title: "Solve for the Missing Numerator (?)",
+          instruction: `Evaluate ${equationTemplate} cleanly to get the exact integer count of 1/${denominator} planks, then set your slider.`
+        },
+        {
+          stepNumber: 3,
+          title: "Build & Ride the Fraction Bridge",
+          instruction:
+            "Hit 🚀 SEND IT! Watch the color-coded fraction beams align and carry your bike across the red-rock canyon!"
+        }
+      ],
+      workedSolution: workedMiddle,
+      toleranceMult: 1.4,
+      tooLowCoach: `Short of the target fraction! Re-solve ${equationTemplate} using denominator ${denominator}.`,
+      tooHighCoach: `Overshot the exact plank count! Re-check ${equationTemplate} and dial the numerator back.`,
+      successCoach: `Precision bridge craft! Your fraction solver nailed ${exactAnswer}/${denominator}!`
+    },
+    high: {
+      tier: "high",
+      conceptHook:
+        "Proportional reasoning (`a/b = ?/d ⇔ b·? = a·d`) governs ramp rise-over-run slopes, truss scaling, and exact rational equivalence across engineering spans.",
+      prompt: modeSummary,
+      formula:
+        modeCode === 1
+          ? `${equationTemplate}   ⇒   ? = (${helperFracANum} × ${denominator}) ÷ ${helperFracADen}`
+          : equationTemplate,
+      steps: [
+        {
+          stepNumber: 1,
+          title: "Proportional Scaling Check",
+          instruction: `Inspect the rational relationship in ${equationTemplate} before solving for ?.`,
+          checkPrompt: `If you double BOTH the canyon bridge's total plank slots (denominator) and the target numerator, what happens to the fraction of the canyon covered?`,
+          checkChoices: [
+            {
+              label: "It stays strictly invariant — (2n)/(2d) = n/d represents the exact same ratio!",
+              isCorrect: true,
+              explanation:
+                "Exactly! Scaling numerator and denominator by any nonzero constant k leaves the rational ratio k·n / (k·d) = n/d unchanged."
+            },
+            {
+              label: "It covers twice as much of the canyon",
+              isCorrect: false,
+              explanation:
+                "Doubling the denominator cuts each plank length in half, which cancels doubling the plank count!"
+            },
+            {
+              label: "It covers half as much of the canyon",
+              isCorrect: false,
+              explanation:
+                "Both numerator and denominator doubled together, so the ratio stays identical."
+            }
+          ]
+        },
+        {
+          stepNumber: 2,
+          title: "Solve the Exact Rational Numerator",
+          instruction: `Compute ? in ${equationTemplate} and snap the slider to the exact integer plank count.`
+        },
+        {
+          stepNumber: 3,
+          title: "Send & Verify Bridge Ratio in 3D",
+          instruction: `Hit 🚀 SEND IT! Confirm ${exactAnswer}/${denominator} aligns flush with the canyon guide beam!`
+        }
+      ],
+      workedSolution: workedHigh,
+      toleranceMult: 1.0,
+      tooLowCoach: `Under-built! Re-solve ${equationTemplate} over denominator ${denominator}.`,
+      tooHighCoach: `Over-built! Re-check ${equationTemplate} and reduce the numerator.`,
+      successCoach: `Exact rational match! ${exactAnswer}/${denominator} locked the canyon truss cleanly!`
+    },
+    college: {
+      tier: "college",
+      conceptHook:
+        "In multi-stage mechanical drivetrains and structural trusses, cascaded rational ratios multiply directly `(a/b)(c/d) = (ac)/(bd)` and project cleanly onto any compatible modular grid `1/N`.",
+      prompt: modeSummary,
+      formula:
+        modeCode === 3
+          ? `${equationTemplate}   ⇒   ? = (${helperFracANum}·${helperFracBNum}·${denominator}) / (${helperFracADen}·${helperFracBDen})`
+          : equationTemplate,
+      steps: [
+        {
+          stepNumber: 1,
+          title: "Compound Rational Multiplication Check",
+          instruction:
+            "Verify how two cascaded fractional reductions combine before projecting onto denominator " +
+            denominator +
+            ".",
+          checkPrompt:
+            "When two fractional reduction stages (a/b) and (c/d) act in series, how do you compute their net combined fraction?",
+          checkChoices: [
+            {
+              label: "Multiply straight across: (a·c) / (b·d), then rescale to the target denominator",
+              isCorrect: true,
+              explanation:
+                "Spot on! Cascaded linear ratios compose multiplicatively: (a/b)(c/d) = (ac)/(bd), which then converts cleanly to ?/" +
+                denominator +
+                "."
+            },
+            {
+              label: "Add the two fractions: (a/b) + (c/d)",
+              isCorrect: false,
+              explanation:
+                "Addition applies to side-by-side lengths; cascaded gear/torque reductions always multiply!"
+            },
+            {
+              label: "Average the numerators and average the denominators",
+              isCorrect: false,
+              explanation:
+                "Averaging numerators and denominators (the mediant) does not equal the product of two ratios."
+            }
+          ]
+        },
+        {
+          stepNumber: 2,
+          title: `Project Exactly onto 1/${denominator} Planks`,
+          instruction: `Evaluate ${equationTemplate} to the exact integer numerator and lock the slider.`
+        },
+        {
+          stepNumber: 3,
+          title: "Send & Audit Modular Bridge Span",
+          instruction: `Hit 🚀 SEND IT! Verify the exact ${exactAnswer}/${denominator} modular span locks in under load!`
+        }
+      ],
+      workedSolution: workedCollege,
+      toleranceMult: 0.65,
+      tooLowCoach: `Below exact integer numerator for ${equationTemplate}. Re-evaluate the rational product/sum.`,
+      tooHighCoach: `Above exact integer numerator for ${equationTemplate}. Re-check your reduction to denominator ${denominator}.`,
+      successCoach: `Exact rational synthesis! ${exactAnswer}/${denominator} verified with zero error!`
+    }
+  };
+}
+
+interface AlgebraGondolaGuidedInput {
+  leftCoeffA: number;
+  leftConstB: number;
+  rightCoeffC: number;
+  rightConstD: number;
+  exactX: number;
+  equationTemplate: string;
+  algebraEq: string;
+  distributiveNote?: string;
+}
+
+function buildAlgebraGondolaGuided(
+  cfg: AlgebraGondolaGuidedInput
+): Readonly<Record<LearningTier, TierCurriculum>> {
+  const {
+    leftCoeffA,
+    leftConstB,
+    rightCoeffC,
+    rightConstD,
+    exactX,
+    equationTemplate,
+    algebraEq,
+    distributiveNote
+  } = cfg;
+  const netCoeff = leftCoeffA - rightCoeffC;
+  const netConst = rightConstD - leftConstB;
+  const panTotal = leftCoeffA * exactX + leftConstB;
+  const invOpConst =
+    leftConstB >= 0
+      ? `subtract ${leftConstB}`
+      : `add ${Math.abs(leftConstB)}`;
+
+  const workedElementary =
+    leftCoeffA === 1 && rightCoeffC === 0
+      ? `1) Start with ${algebraEq}.\n2) To get x alone, ${invOpConst} from BOTH pans: x = ${rightConstD} ${leftConstB >= 0 ? `− ${leftConstB}` : `+ ${Math.abs(leftConstB)}`} = ${exactX}.\n3) Check balance: ${exactX} + ${leftConstB} = ${panTotal} kg on both sides!`
+      : `1) Start with ${algebraEq}.\n2) Isolate the mystery crates: ${netCoeff}x = ${netConst}.\n3) Divide equally among ${netCoeff} crates: x = ${netConst} ÷ ${netCoeff} = ${exactX} kg!`;
+
+  const workedMiddle =
+    rightCoeffC === 0
+      ? `1) Start with ${algebraEq}.\n2) Undo the constant by choosing to ${invOpConst} on both sides: ${leftCoeffA}x = ${netConst}.\n3) Divide both sides by ${leftCoeffA}: x = ${netConst} ÷ ${leftCoeffA} = ${exactX} kg.\n4) Balance check: ${leftCoeffA}(${exactX}) ${leftConstB >= 0 ? `+ ${leftConstB}` : `− ${Math.abs(leftConstB)}`} = ${panTotal} kg!`
+      : `1) Move x-crates together: subtract ${rightCoeffC}x from both sides ⇒ ${netCoeff}x ${leftConstB >= 0 ? `+ ${leftConstB}` : `− ${Math.abs(leftConstB)}`} = ${rightConstD}.\n2) Undo the constant (${invOpConst} on both sides): ${netCoeff}x = ${netConst}.\n3) Divide by ${netCoeff}: x = ${exactX} kg!`;
+
+  const workedHigh = `1) Equation: ${algebraEq}.\n2) Collect variable terms on the left: (${leftCoeffA} − ${rightCoeffC})x = ${netCoeff}x.\n3) Collect constants on the right: ${rightConstD} − (${leftConstB}) = ${netConst}.\n4) Solve: x = ${netConst} / ${netCoeff} = ${exactX} kg (both gondola pans balance at ${panTotal} kg!).`;
+
+  const workedCollege = distributiveNote
+    ? `1) Expand distributive form: ${distributiveNote} ⇒ ${formatLinearSide(leftCoeffA, leftConstB, "x")} = ${formatLinearSide(rightCoeffC, rightConstD, "x")}.\n2) Combine like terms: (${leftCoeffA} − ${rightCoeffC})x = ${rightConstD} − (${leftConstB}) ⇒ ${netCoeff}x = ${netConst}.\n3) Solve: x = ${netConst} / ${netCoeff} = ${exactX} kg (verified equilibrium: ${panTotal} kg = ${panTotal} kg).`
+    : workedHigh;
+
+  return {
+    elementary: {
+      tier: "elementary",
+      conceptHook:
+        "An equals sign (`=`) is just like a gondola balance beam—whatever weight you add or take away from one pan, do the EXACT same thing to the other pan so it stays level!",
+      prompt: `The alpine gondola balance reads ${algebraEq}. What weight (x kg) must each mystery gear crate have so both pans balance perfectly?`,
+      formula: equationTemplate,
+      steps: [
+        {
+          stepNumber: 1,
+          title: "Keep the Gondola Beam Level!",
+          instruction:
+            "Think about how a two-pan balance beam stays level when you remove extra weights.",
+          checkPrompt:
+            "If you take a 4 kg weight off the LEFT pan of a balanced gondola scale, what must you do to keep the beam level?",
+          checkChoices: [
+            {
+              label: "Take 4 kg off the RIGHT pan too!",
+              isCorrect: true,
+              explanation:
+                "Spot on! Doing the exact same operation to both sides keeps the equation balanced while revealing the mystery crate x!"
+            },
+            {
+              label: "Add 4 kg to the RIGHT pan.",
+              isCorrect: false,
+              explanation:
+                "That would make the right pan 8 kg heavier and tip the gondola completely sideways!"
+            },
+            {
+              label: "Do nothing to the RIGHT pan.",
+              isCorrect: false,
+              explanation:
+                "Taking weight off only one side immediately tilts the balance beam!"
+            }
+          ]
+        },
+        {
+          stepNumber: 2,
+          title: "Find the Mystery Crate Weight (x)",
+          instruction: `Solve ${equationTemplate} by keeping both pans equal, then set the Mystery Crate Weight slider to your integer answer in kg!`
+        },
+        {
+          stepNumber: 3,
+          title: "Load the Crates & Check Balance!",
+          instruction:
+            "Hit 🚀 SEND IT! Watch the twin gondola pans weigh both sides and level out dead-flat when x is exact!"
+        }
+      ],
+      workedSolution: workedElementary,
+      toleranceMult: 2.2,
+      tooLowCoach: `Left pan is too light! Re-check ${equationTemplate} and try a heavier mystery crate weight.`,
+      tooHighCoach: `Left pan is too heavy! Re-check ${equationTemplate} and try a lighter mystery crate weight.`,
+      successCoach: `Dead-level gondola! x = ${exactX} kg balanced both pans at ${panTotal} kg!`
+    },
+    middle: {
+      tier: "middle",
+      conceptHook:
+        "Solving a linear equation peels back operations in reverse order: first undo addition/subtraction on both sides, then divide by the crate multiplier!",
+      prompt: `Balance the ski-patrol gondola equation ${algebraEq} by solving for the mystery crate mass x (in kg).`,
+      formula: `${equationTemplate}   ⇒   x = (${rightConstD} − (${leftConstB})) ÷ ${netCoeff}`,
+      steps: [
+        {
+          stepNumber: 1,
+          title: "Undo Operations in Reverse Order",
+          instruction: `Inspect ${algebraEq} and decide the cleanest first step to isolate the x-crates.`,
+          checkPrompt: `In a two-step balance like ${leftCoeffA}x + 4 = ${leftCoeffA * exactX + 4}, what is the cleanest FIRST move to isolate x?`,
+          checkChoices: [
+            {
+              label: "Subtract 4 from BOTH sides first, then divide by " + leftCoeffA,
+              isCorrect: true,
+              explanation:
+                "Exactly! Undoing the loose constant first leaves pure x-crates on one pan, so one quick division solves x!"
+            },
+            {
+              label: "Divide only the left side by " + leftCoeffA,
+              isCorrect: false,
+              explanation:
+                "Any operation must be applied to BOTH sides of the equals sign (and to every term)!"
+            },
+            {
+              label: "Add 4 to the left side and subtract 4 from the right side",
+              isCorrect: false,
+              explanation:
+                "Doing opposite operations breaks equality — always apply the SAME operation to both sides!"
+            }
+          ]
+        },
+        {
+          stepNumber: 2,
+          title: "Isolate x & Verify by Plugging Back In",
+          instruction: `Compute x from ${equationTemplate}, plug your value back in to check both sides equal ${panTotal}, and dial the slider!`
+        },
+        {
+          stepNumber: 3,
+          title: "Send & Level the Alpine Scale",
+          instruction: `Hit 🚀 SEND IT! Watch the 3D gondola balance beam lock horizontal at ${panTotal} kg = ${panTotal} kg!`
+        }
+      ],
+      workedSolution: workedMiddle,
+      toleranceMult: 1.4,
+      tooLowCoach: `Too light! Re-solve ${equationTemplate}: undo the constant first, then divide by ${netCoeff}.`,
+      tooHighCoach: `Too heavy! Plug your guess into ${algebraEq} — you'll see the left side exceeds the right!`,
+      successCoach: `Clean algebra balance! x = ${exactX} kg leveled the alpine gondola!`
+    },
+    high: {
+      tier: "high",
+      conceptHook:
+        "When mystery crates appear on BOTH pans (`a·x + b = c·x + d`), subtracting the smaller `c·x` from both sides collapses the problem into a single-variable balance `(a − c)x = d − b`.",
+      prompt: `Solve the two-sided linear balance equation ${algebraEq} for the exact integer crate weight x (kg).`,
+      formula: `${equationTemplate}   ⇒   (${leftCoeffA} − ${rightCoeffC})·? = ${rightConstD} − (${leftConstB})`,
+      steps: [
+        {
+          stepNumber: 1,
+          title: "Variables on Both Sides Strategy",
+          instruction:
+            "Check how removing equal crates from both pans simplifies the equation.",
+          checkPrompt:
+            "When x appears on BOTH sides of ax + b = cx + d (with a > c), what happens when you subtract cx from both sides?",
+          checkChoices: [
+            {
+              label: "The right pan loses its x terms, leaving (a − c)x + b = d cleanly on the left!",
+              isCorrect: true,
+              explanation:
+                "Right! Pulling identical mystery crates off both pans preserves equilibrium and collects all variables onto one side."
+            },
+            {
+              label: "The x terms cancel out completely to zero on both sides",
+              isCorrect: false,
+              explanation:
+                "Since a > c, subtracting cx leaves (a − c)x > 0 on the left pan!"
+            },
+            {
+              label: "You must multiply both sides by x first",
+              isCorrect: false,
+              explanation:
+                "Multiplying by x turns a simple linear equation into a quadratic — subtraction keeps it linear!"
+            }
+          ]
+        },
+        {
+          stepNumber: 2,
+          title: "Collect Like Terms & Solve x",
+          instruction: `Evaluate (${leftCoeffA} − ${rightCoeffC})x = ${rightConstD} − (${leftConstB}), divide by ${netCoeff}, and set the slider to x.`
+        },
+        {
+          stepNumber: 3,
+          title: "Send & Verify Equilibrium Torque",
+          instruction: `Hit 🚀 SEND IT! Confirm both pans reach exact static balance (${panTotal} kg = ${panTotal} kg)!`
+        }
+      ],
+      workedSolution: workedHigh,
+      toleranceMult: 1.0,
+      tooLowCoach: `Beam tilted! Check (${leftCoeffA} − ${rightCoeffC})x = ${netConst} carefully.`,
+      tooHighCoach: `Over-weighted! Verify x = ${netConst} / ${netCoeff} in ${algebraEq}.`,
+      successCoach: `Exact linear equilibrium! x = ${exactX} kg balanced both pans cleanly!`
+    },
+    college: {
+      tier: "college",
+      conceptHook:
+        "Linear equilibrium `a·x + b = c·x + d` (including distributive forms `k(mx + n)`) has a unique solution `x = (d − b)/(a − c)` whenever the net slope `a − c ≠ 0`.",
+      prompt: `Expand and solve the multi-step alpine gondola balance equation ${algebraEq} for the exact crate mass x (kg).`,
+      formula: `${equationTemplate}   ⇒   x = (d − b) / (a − c)`,
+      steps: [
+        {
+          stepNumber: 1,
+          title: "Distributive Expansion & Uniqueness Check",
+          instruction:
+            "Verify the distributive law and sign handling before isolating x.",
+          checkPrompt:
+            "When expanding k(mx − n) on the left pan of a balance equation, which expanded form is exact?",
+          checkChoices: [
+            {
+              label: "k·m·x − k·n (distribute k to BOTH the variable term and the signed constant!)",
+              isCorrect: true,
+              explanation:
+                "Spot on! Forgetting to multiply the constant term by k is the #1 algebra slip — always distribute across every term inside the parentheses."
+            },
+            {
+              label: "k·m·x − n (only multiply the x coefficient by k)",
+              isCorrect: false,
+              explanation:
+                "The factor k multiplies the ENTIRE grouped expression, including −n!"
+            },
+            {
+              label: "(k + m)x − (k + n)",
+              isCorrect: false,
+              explanation:
+                "Distribution multiplies rather than adds: k(mx − n) = kmx − kn."
+            }
+          ]
+        },
+        {
+          stepNumber: 2,
+          title: "Solve Exact Rational/Integer Root",
+          instruction: `Reduce ${equationTemplate} to ${netCoeff}·? = ${netConst}, solve x = ${netConst} / ${netCoeff}, and lock the slider.`
+        },
+        {
+          stepNumber: 3,
+          title: "Send & Audit Static Gondola Balance",
+          instruction: `Hit 🚀 SEND IT! Confirm net torque τ = 0 at x = ${exactX} kg (${panTotal} kg on both sides)!`
+        }
+      ],
+      workedSolution: workedCollege,
+      toleranceMult: 0.65,
+      tooLowCoach: `Non-zero net torque (x too low). Re-check signs in ${netCoeff}x = ${netConst}.`,
+      tooHighCoach: `Non-zero net torque (x too high). Verify ${algebraEq} at your value of x.`,
+      successCoach: `Static equilibrium verified! Unique root x = ${exactX} kg balanced the gondola!`
+    }
+  };
+}
+
+const BIKE_FRACTION_BRIDGE_CANONICAL_SOL = solveFractionBridge(8, 3, 8);
+const BIKE_FRACTION_BRIDGE_EXACT = BIKE_FRACTION_BRIDGE_CANONICAL_SOL.missingPlanks; // 5
+
+const BIKE_FRACTION_BRIDGE_GUIDED = buildFractionBridgeGuided({
+  denominator: 8,
+  existingNum: 3,
+  targetNum: 8,
+  exactAnswer: BIKE_FRACTION_BRIDGE_EXACT,
+  bridgeLengthM: 12.0,
+  helperFracANum: 1,
+  helperFracADen: 4,
+  helperFracBNum: 1,
+  helperFracBDen: 8,
+  modeCode: 0,
+  equationTemplate: "3/8 + ?/8 = 8/8"
+});
+
+const SNOW_ALGEBRA_GONDOLA_CANONICAL_SOL = solveLinearAlgebraBalance(2, 4, 0, 14);
+const SNOW_ALGEBRA_GONDOLA_EXACT = SNOW_ALGEBRA_GONDOLA_CANONICAL_SOL.exactX; // 5
+
+const SNOW_ALGEBRA_GONDOLA_GUIDED = buildAlgebraGondolaGuided({
+  leftCoeffA: 2,
+  leftConstB: 4,
+  rightCoeffC: 0,
+  rightConstD: 14,
+  exactX: SNOW_ALGEBRA_GONDOLA_EXACT,
+  equationTemplate: "2·? + 4 = 14",
+  algebraEq: "2x + 4 = 14"
+});
+
 const CHALLENGE_CONTRACT_SLUGS: Readonly<
   Record<ChallengeId, { readonly experimentId: string; readonly skillId: string }>
 > = {
@@ -2098,6 +2985,10 @@ const CHALLENGE_CONTRACT_SLUGS: Readonly<
     experimentId: "snow-lab.energy-drop",
     skillId: "physics.energy-conservation"
   },
+  "snow-algebra-gondola": {
+    experimentId: "snow-lab.algebra-gondola",
+    skillId: "math.algebra-linear"
+  },
   "surf-hollow-barrel": {
     experimentId: "swell-lab.hollow-barrel",
     skillId: "physics.wave-breaking"
@@ -2109,6 +3000,10 @@ const CHALLENGE_CONTRACT_SLUGS: Readonly<
   "bike-canyon-drop": {
     experimentId: "bike-lab.canyon-drop",
     skillId: "physics.cliff-drop-kinematics"
+  },
+  "bike-fraction-bridge": {
+    experimentId: "bike-lab.fraction-bridge",
+    skillId: "math.fractions"
   }
 };
 
@@ -2130,6 +3025,8 @@ export const CHALLENGES: Readonly<Record<ChallengeId, ChallengeSpec>> = {
     exactAnswer: SKATE_10_STAIR_ROLLOFF,
     tolerance: 0.2,
     formulaDisplay: "t = √(2Δy / g),   v₀ = Δz / t",
+    mathLibStory: buildSkate10StairStory(0, 10, "1.80", "4.20"),
+    equationTemplate: "4.20 ÷ 0.606 = ?",
     hints: [
       "Step 1: Find the fall time from Δy = ½·g·t² ⇒ t = √(2 × 1.80 / 9.81).",
       "Step 2: Fall time is t ≈ 0.606 s. Horizontal velocity stays constant in vacuum/air.",
@@ -2170,6 +3067,8 @@ export const CHALLENGES: Readonly<Record<ChallengeId, ChallengeSpec>> = {
     exactAnswer: SKATE_PLANET_IMPULSE_EXACT,
     tolerance: 6.0,
     formulaDisplay: "v_y = √(2·g·h),   J = m·v_y",
+    mathLibStory: buildSkatePlanetOllieStory(0, 60, "0.54", "3.27"),
+    equationTemplate: "60 × 3.255 = ?",
     hints: [
       "Step 1: Solve takeoff vertical velocity from energy conservation: v_y = √(2 × 9.81 × 0.54).",
       "Step 2: v_y ≈ 3.255 m/s upward off the tail pop.",
@@ -2208,6 +3107,8 @@ export const CHALLENGES: Readonly<Record<ChallengeId, ChallengeSpec>> = {
     exactAnswer: SNOW_SWEET_SPOT_EXACT,
     tolerance: 0.35,
     formulaDisplay: "R = (v₀² · sin(2α)) / g  ⇒  v₀ = √(R·g / sin(2α))",
+    mathLibStory: buildSnowParkSweetSpotStory(0, 30, "18.0"),
+    equationTemplate: "√(18.0 × 9.81 ÷ sin 60°) = ?",
     hints: [
       "Step 1: Compute sin(2α) = sin(60°) ≈ 0.8660.",
       "Step 2: Rearrange the range formula: v₀² = (18.0 × 9.81) / 0.8660 ≈ 203.9 m²/s².",
@@ -2245,6 +3146,8 @@ export const CHALLENGES: Readonly<Record<ChallengeId, ChallengeSpec>> = {
     exactAnswer: SNOW_ENERGY_DROP_EXACT,
     tolerance: 0.5,
     formulaDisplay: "m·g·(d·sinθ) = ½·m·v²  ⇒  d = v² / (2·g·sinθ)",
+    mathLibStory: buildSnowEnergyDropStory(0, 30, "14.0"),
+    equationTemplate: "14.0² ÷ (2 × 9.81 × sin 30°) = ?",
     hints: [
       "Step 1: Mass cancels! Vertical drop needed is h = v² / (2g) = 14.0² / (2 × 9.81) ≈ 9.99 m.",
       "Step 2: On a 30° ramp, vertical height h = d · sin(30°) = 0.5 · d.",
@@ -2283,6 +3186,8 @@ export const CHALLENGES: Readonly<Record<ChallengeId, ChallengeSpec>> = {
     tolerance: 0.4,
     formulaDisplay:
       "L₀ = g·T²/(2π),  ξ = tan(β)/√(H₀/L₀)  ⇒  T = (ξ/tanβ)·√(2πH₀/g)",
+    mathLibStory: buildSurfHollowBarrelStory(0, "2.0", "0.11"),
+    equationTemplate: "(1.50 ÷ 0.11) × √(2π × 2.0 ÷ 9.81) = ?",
     hints: [
       "Step 1: Solve for required deep-water wavelength: L₀ = H₀ · (ξ / tanβ)² = 2.0 × (1.50 / 0.11)² ≈ 371.9 m.",
       "Step 2: Invert Airy deep-water dispersion: T² = (2π · L₀) / g ≈ 238.2 s².",
@@ -2321,6 +3226,8 @@ export const CHALLENGES: Readonly<Record<ChallengeId, ChallengeSpec>> = {
     exactAnswer: SURF_BUOYANCY_EXACT,
     tolerance: 0.75,
     formulaDisplay: "F_B = ρ·V·g = 0.50·m·g  ⇒  V(L) = (0.50·m·1000) / ρ",
+    mathLibStory: buildSurfBuoyancyCatchStory(0, 70, 50),
+    equationTemplate: "(0.50 × 70 × 1000) ÷ 1025 = ?",
     hints: [
       "Step 1: Gravity g cancels on both sides of ρ · V_m³ · g = 0.50 · m · g!",
       "Step 2: Solve volume in cubic meters: V_m³ = (0.50 × 70) / 1025 ≈ 0.03415 m³.",
@@ -2358,6 +3265,8 @@ export const CHALLENGES: Readonly<Record<ChallengeId, ChallengeSpec>> = {
     exactAnswer: BIKE_CANYON_DROP_EXACT,
     tolerance: 0.55,
     formulaDisplay: "t = √(2Δy / g),   v₀ = Δz / t",
+    mathLibStory: buildBikeCanyonDropStory(0, "8.0", "10.0", 35),
+    equationTemplate: "10.0 ÷ 1.277 = ?",
     hints: [
       "Step 1: Find the free-fall time from the 8.0 m cliff deck: t = √(2 × 8.0 / 9.81).",
       "Step 2: Fall time is t ≈ 1.277 s while horizontal speed stays constant.",
@@ -2378,6 +3287,93 @@ export const CHALLENGES: Readonly<Record<ChallengeId, ChallengeSpec>> = {
       "m/s",
       BIKE_CANYON_DROP_GUIDED
     )
+  },
+
+  "bike-fraction-bridge": {
+    id: "bike-fraction-bridge",
+    ...CHALLENGE_CONTRACT_SLUGS["bike-fraction-bridge"],
+    sport: "bike",
+    tier: "Middle School",
+    title: "Fraction Canyon Bridge",
+    prompt:
+      "A 12.0 m Moab canyon bike bridge is split into 8 equal plank slots, and 3/8 of the bridge is already built. Solve 3/8 + ?/8 = 8/8 to find how many missing 1/8 planks complete 1 whole bridge!",
+    variableLabel: "Missing Planks (Numerator)",
+    unit: "/ 8",
+    min: 0,
+    max: 8,
+    step: 1,
+    defaultGuess: 2,
+    exactAnswer: BIKE_FRACTION_BRIDGE_EXACT,
+    tolerance: 0,
+    formulaDisplay: "existing/d + ?/d = target/d   ⇒   ? = target − existing",
+    mathLibStory: buildBikeFractionBridgeStory(0, 0, 8, 3, 12.0, 1, 4, 1, 8),
+    answerDenominator: 8,
+    equationTemplate: "3/8 + ?/8 = 8/8",
+    hints: [
+      "Step 1: One whole canyon bridge sliced into 8 equal slots equals 8/8.",
+      "Step 2: 3/8 of the bridge is already bolted down.",
+      "Step 3: Subtract numerators: 8 − 3 = 5 missing planks (5/8)!"
+    ],
+    params: {
+      denominator: 8,
+      existingNum: 3,
+      targetNum: 8,
+      bridgeLengthM: 12.0,
+      helperFracANum: 1,
+      helperFracADen: 4,
+      helperFracBNum: 1,
+      helperFracBDen: 8,
+      modeCode: 0
+    },
+    guidedByTier: BIKE_FRACTION_BRIDGE_GUIDED,
+    evaluateAnswer: createEvaluator(BIKE_FRACTION_BRIDGE_EXACT, 0, "/ 8"),
+    evaluateForTier: createTierEvaluator(
+      BIKE_FRACTION_BRIDGE_EXACT,
+      0,
+      "/ 8",
+      BIKE_FRACTION_BRIDGE_GUIDED
+    )
+  },
+
+  "snow-algebra-gondola": {
+    id: "snow-algebra-gondola",
+    ...CHALLENGE_CONTRACT_SLUGS["snow-algebra-gondola"],
+    sport: "snow",
+    tier: "Middle School",
+    title: "Alpine Balance Algebra",
+    prompt:
+      "The Whistler Ski Patrol gondola balance beam holds 2 mystery gear crates (x kg each) plus 4 kg on the left pan, balanced against 14 kg on the right pan (2x + 4 = 14). Solve the exact weight x (kg) of each mystery crate!",
+    variableLabel: "Mystery Crate Weight (x)",
+    unit: "kg",
+    min: 0,
+    max: 20,
+    step: 1,
+    defaultGuess: 2,
+    exactAnswer: SNOW_ALGEBRA_GONDOLA_EXACT,
+    tolerance: 0,
+    formulaDisplay: "a·x + b = c·x + d   ⇒   x = (d − b) / (a − c)",
+    mathLibStory: buildSnowAlgebraGondolaStory(0, "2x + 4 = 14"),
+    equationTemplate: "2·? + 4 = 14",
+    hints: [
+      "Step 1: Keep both pans level by subtracting 4 kg from both sides: 2x = 10.",
+      "Step 2: Divide equally among the 2 mystery crates: x = 10 ÷ 2 = 5 kg.",
+      "Step 3: Check balance: 2(5) + 4 = 14 kg on both sides!"
+    ],
+    params: {
+      leftCoeffA: 2,
+      leftConstB: 4,
+      rightCoeffC: 0,
+      rightConstD: 14,
+      exactX: 5
+    },
+    guidedByTier: SNOW_ALGEBRA_GONDOLA_GUIDED,
+    evaluateAnswer: createEvaluator(SNOW_ALGEBRA_GONDOLA_EXACT, 0, "kg"),
+    evaluateForTier: createTierEvaluator(
+      SNOW_ALGEBRA_GONDOLA_EXACT,
+      0,
+      "kg",
+      SNOW_ALGEBRA_GONDOLA_GUIDED
+    )
   }
 } as const;
 
@@ -2386,9 +3382,11 @@ export const CHALLENGE_LIST: readonly ChallengeSpec[] = [
   CHALLENGES["skate-planet-ollie"],
   CHALLENGES["snow-park-sweet-spot"],
   CHALLENGES["snow-energy-drop"],
+  CHALLENGES["snow-algebra-gondola"],
   CHALLENGES["surf-hollow-barrel"],
   CHALLENGES["surf-buoyancy-catch"],
-  CHALLENGES["bike-canyon-drop"]
+  CHALLENGES["bike-canyon-drop"],
+  CHALLENGES["bike-fraction-bridge"]
 ];
 
 export function getChallengeById(id: ChallengeId): ChallengeSpec {
@@ -2490,7 +3488,8 @@ function computeDynamicBoundsAndGuess(
 function generateDynamicSkate10Stair(
   tier: LearningTier,
   masteryScore: number,
-  rng: () => number
+  rng: () => number,
+  seed: number
 ): ChallengeSpec {
   const g = STANDARD_GRAVITY_MS2;
   const bonusOllieHeightM = 0.45;
@@ -2801,6 +3800,13 @@ function generateDynamicSkate10Stair(
     exactAnswer,
     tolerance,
     formulaDisplay: "t = √(2Δy / g),   v₀ = Δz / t",
+    mathLibStory: buildSkate10StairStory(seed, stairCount, dropStr, gapStr),
+    equationTemplate:
+      tier === "elementary"
+        ? `${gapM.toFixed(1)} ÷ ${t1} = ?`
+        : isSwappedUnknownSeed(seed)
+          ? `${gapStr} = ? × ${t3}`
+          : `${gapStr} ÷ ${t3} = ?`,
     hints: [
       `Step 1: Find the fall time from Δy = ½·g·t² ⇒ t = √(2 × ${dropStr} / 9.81).`,
       `Step 2: Fall time is t ≈ ${t3} s. Horizontal velocity stays constant in vacuum/air.`,
@@ -2823,7 +3829,8 @@ function generateDynamicSkate10Stair(
 function generateDynamicSkatePlanetOllie(
   tier: LearningTier,
   masteryScore: number,
-  rng: () => number
+  rng: () => number,
+  seed: number
 ): ChallengeSpec {
   const g = STANDARD_GRAVITY_MS2;
   const slugs = CHALLENGE_CONTRACT_SLUGS["skate-planet-ollie"];
@@ -3103,6 +4110,13 @@ function generateDynamicSkatePlanetOllie(
     exactAnswer,
     tolerance,
     formulaDisplay: "v_y = √(2·g·h),   J = m·v_y",
+    mathLibStory: buildSkatePlanetOllieStory(seed, massKg, hStr, moonHStr),
+    equationTemplate:
+      tier === "elementary"
+        ? `${massKg} × ${vy2Str} = ?`
+        : isSwappedUnknownSeed(seed)
+          ? `? ÷ ${massKg} = ${vyStr}`
+          : `${massKg} × ${vyStr} = ?`,
     hints: [
       `Step 1: Solve takeoff vertical velocity from energy conservation: v_y = √(2 × 9.81 × ${hStr}).`,
       `Step 2: v_y ≈ ${vyStr} m/s upward off the tail pop.`,
@@ -3123,7 +4137,8 @@ function generateDynamicSkatePlanetOllie(
 function generateDynamicSnowParkSweetSpot(
   tier: LearningTier,
   masteryScore: number,
-  rng: () => number
+  rng: () => number,
+  seed: number
 ): ChallengeSpec {
   const g = STANDARD_GRAVITY_MS2;
   const slugs = CHALLENGE_CONTRACT_SLUGS["snow-park-sweet-spot"];
@@ -3398,6 +4413,13 @@ function generateDynamicSnowParkSweetSpot(
     exactAnswer,
     tolerance,
     formulaDisplay: "R = (v₀² · sin(2α)) / g  ⇒  v₀ = √(R·g / sin(2α))",
+    mathLibStory: buildSnowParkSweetSpotStory(seed, angleDeg, rangeStr),
+    equationTemplate:
+      tier === "elementary"
+        ? `10 × ${scaleFrom10.toFixed(2)} ≈ ?`
+        : tier === "middle"
+          ? `√(${rangeStr} ÷ ${coeffStr}) = ?`
+          : `√(${rangeStr} × 9.81 ÷ sin ${twoAngle}°) = ?`,
     hints: [
       `Step 1: Compute sin(2α) = sin(${twoAngle}°) ≈ ${sin2Str}.`,
       `Step 2: Rearrange the range formula: v₀² = (${rangeStr} × 9.81) / ${sin2Str} ≈ ${v0SqStr} m²/s².`,
@@ -3417,7 +4439,8 @@ function generateDynamicSnowParkSweetSpot(
 function generateDynamicSnowEnergyDrop(
   tier: LearningTier,
   masteryScore: number,
-  rng: () => number
+  rng: () => number,
+  seed: number
 ): ChallengeSpec {
   const g = STANDARD_GRAVITY_MS2;
   const slugs = CHALLENGE_CONTRACT_SLUGS["snow-energy-drop"];
@@ -3698,6 +4721,13 @@ function generateDynamicSnowEnergyDrop(
     exactAnswer,
     tolerance,
     formulaDisplay: "m·g·(d·sinθ) = ½·m·v²  ⇒  d = v² / (2·g·sinθ)",
+    mathLibStory: buildSnowEnergyDropStory(seed, slopeDeg, vStr),
+    equationTemplate:
+      tier === "elementary"
+        ? `${ratioStr} × ${h1Str} = ?`
+        : tier === "middle"
+          ? `${hStr} ÷ ${sinStr} = ?`
+          : `${vStr}² ÷ (2 × 9.81 × sin ${slopeDeg}°) = ?`,
     hints: [
       `Step 1: Mass cancels! Vertical drop needed is h = v² / (2g) = ${vStr}² / (2 × 9.81) ≈ ${hStr} m.`,
       `Step 2: On a ${slopeDeg}° ramp, vertical height h = d · sin(${slopeDeg}°) = ${sinStr} · d.`,
@@ -3717,7 +4747,8 @@ function generateDynamicSnowEnergyDrop(
 function generateDynamicSurfHollowBarrel(
   tier: LearningTier,
   masteryScore: number,
-  rng: () => number
+  rng: () => number,
+  seed: number
 ): ChallengeSpec {
   const g = STANDARD_GRAVITY_MS2;
   const targetXi = 1.5;
@@ -3993,6 +5024,13 @@ function generateDynamicSurfHollowBarrel(
     tolerance,
     formulaDisplay:
       "L₀ = g·T²/(2π),  ξ = tan(β)/√(H₀/L₀)  ⇒  T = (ξ/tanβ)·√(2πH₀/g)",
+    mathLibStory: buildSurfHollowBarrelStory(seed, heightStr, slopeStr),
+    equationTemplate:
+      tier === "elementary"
+        ? `Period T = ? s (H₀ = ${heightStr} m, slope ${slopeStr})`
+        : tier === "middle"
+          ? `√(${l0Int} ÷ 1.56) = ?`
+          : `(${xiStr} ÷ ${slopeStr}) × √(2π × ${heightStr} ÷ 9.81) = ?`,
     hints: [
       `Step 1: Solve for required deep-water wavelength: L₀ = H₀ · (ξ / tanβ)² = ${heightStr} × (${xiStr} / ${slopeStr})² ≈ ${l0Str} m.`,
       `Step 2: Invert Airy deep-water dispersion: T² = (2π · L₀) / g ≈ ${(exactT * exactT).toFixed(1)} s².`,
@@ -4013,7 +5051,8 @@ function generateDynamicSurfHollowBarrel(
 function generateDynamicSurfBuoyancyCatch(
   tier: LearningTier,
   masteryScore: number,
-  rng: () => number
+  rng: () => number,
+  seed: number
 ): ChallengeSpec {
   const g = STANDARD_GRAVITY_MS2;
   const rho = SEAWATER_DENSITY_KG_M3;
@@ -4289,6 +5328,11 @@ function generateDynamicSurfBuoyancyCatch(
     exactAnswer,
     tolerance,
     formulaDisplay: `F_B = ρ·V·g = ${ratioStr}·m·g  ⇒  V(L) = (${ratioStr}·m·1000) / ρ`,
+    mathLibStory: buildSurfBuoyancyCatchStory(seed, massKg, supportPct),
+    equationTemplate:
+      tier === "elementary" || tier === "middle"
+        ? `${dispStr} ÷ 1.025 = ?`
+        : `(${ratioStr} × ${massKg} × 1000) ÷ 1025 = ?`,
     hints: [
       `Step 1: Gravity g cancels on both sides of ρ · V_m³ · g = ${ratioStr} · m · g!`,
       `Step 2: Solve volume in cubic meters: V_m³ = (${ratioStr} × ${massKg}) / 1025 ≈ ${volumeM3.toFixed(5)} m³.`,
@@ -4308,7 +5352,8 @@ function generateDynamicSurfBuoyancyCatch(
 function generateDynamicBikeCanyonDrop(
   tier: LearningTier,
   masteryScore: number,
-  rng: () => number
+  rng: () => number,
+  seed: number
 ): ChallengeSpec {
   const g = STANDARD_GRAVITY_MS2;
   const massKg = 88;
@@ -4608,6 +5653,13 @@ function generateDynamicBikeCanyonDrop(
     exactAnswer,
     tolerance,
     formulaDisplay: "t = √(2Δy / g),   v₀ = Δz / t",
+    mathLibStory: buildBikeCanyonDropStory(seed, dropStr, gapStr, catchSlopeDeg),
+    equationTemplate:
+      tier === "elementary"
+        ? `${gapStr} ÷ ${t2} = ?`
+        : isSwappedUnknownSeed(seed)
+          ? `${gapStr} = ? × ${t3}`
+          : `${gapStr} ÷ ${t3} = ?`,
     hints: [
       `Step 1: Find the free-fall time from the ${dropStr} m cliff deck: t = √(2 × ${dropStr} / 9.81).`,
       `Step 2: Fall time is t ≈ ${t3} s while horizontal speed stays constant.`,
@@ -4627,11 +5679,430 @@ function generateDynamicBikeCanyonDrop(
 }
 
 /**
- * Deterministic parametric problem generator for all 7 Adventure Lab challenges.
+ * Dynamic parametric generator for `"bike-fraction-bridge"` across all 4 tiers.
+ */
+function generateDynamicBikeFractionBridge(
+  tier: LearningTier,
+  _masteryScore: number,
+  rng: () => number,
+  seed: number
+): ChallengeSpec {
+  const slugs = CHALLENGE_CONTRACT_SLUGS["bike-fraction-bridge"];
+  const bridgeLengthM = pickOne(rng, [8.0, 10.0, 12.0, 14.0, 16.0]);
+
+  let denominator: number;
+  let existingNum: number;
+  let targetNum: number;
+  let helperFracANum: number;
+  let helperFracADen: number;
+  let helperFracBNum: number;
+  let helperFracBDen: number;
+  let modeCode: number;
+  let equationTemplate: string;
+  let formulaDisplay: string;
+  let prompt: string;
+  let hints: readonly string[];
+
+  if (tier === "elementary") {
+    modeCode = 0;
+    denominator = pickOne(rng, [4, 6, 8]);
+    existingNum = randInt(rng, 1, denominator - 1);
+    targetNum = denominator;
+    helperFracANum = existingNum;
+    helperFracADen = denominator;
+    helperFracBNum = 0;
+    helperFracBDen = denominator;
+    const missing = targetNum - existingNum;
+    equationTemplate = `${existingNum}/${denominator} + ?/${denominator} = ${denominator}/${denominator}`;
+    formulaDisplay = `existing/d + ?/d = target/d   ⇒   ? = ${denominator} − ${existingNum}`;
+    prompt = `A ${bridgeLengthM.toFixed(1)} m canyon bike bridge is split into ${denominator} equal plank slots, and ${existingNum}/${denominator} of the bridge is already built. Solve ${equationTemplate} to find how many 1/${denominator} planks finish 1 whole bridge!`;
+    hints = [
+      `Step 1: One complete canyon bridge divided into ${denominator} equal slots equals ${denominator}/${denominator}.`,
+      `Step 2: ${existingNum}/${denominator} of the bridge is already bolted in place.`,
+      `Step 3: Subtract numerators: ${denominator} − ${existingNum} = ${missing} missing planks (${missing}/${denominator})!`
+    ];
+  } else if (tier === "middle") {
+    const useEquivalent = ((Math.floor(seed) % 2) + 2) % 2 === 0;
+    if (useEquivalent) {
+      modeCode = 1;
+      const equivPresets: readonly { a: number; b: number; denom: number }[] = [
+        { a: 1, b: 2, denom: 8 },
+        { a: 1, b: 2, denom: 10 },
+        { a: 1, b: 2, denom: 12 },
+        { a: 1, b: 3, denom: 6 },
+        { a: 2, b: 3, denom: 6 },
+        { a: 1, b: 3, denom: 12 },
+        { a: 2, b: 3, denom: 12 },
+        { a: 1, b: 4, denom: 8 },
+        { a: 3, b: 4, denom: 8 },
+        { a: 3, b: 4, denom: 12 },
+        { a: 1, b: 5, denom: 10 },
+        { a: 2, b: 5, denom: 10 },
+        { a: 3, b: 5, denom: 10 },
+        { a: 4, b: 5, denom: 10 },
+        { a: 5, b: 6, denom: 12 }
+      ];
+      const picked = pickOne(rng, equivPresets);
+      denominator = picked.denom;
+      existingNum = 0;
+      targetNum = Math.round((picked.a * denominator) / picked.b);
+      helperFracANum = picked.a;
+      helperFracADen = picked.b;
+      helperFracBNum = 0;
+      helperFracBDen = denominator;
+      const mult = Math.round(denominator / picked.b);
+      equationTemplate = `${picked.a}/${picked.b} = ?/${denominator}`;
+      formulaDisplay = `a/b = ?/d   ⇒   ? = a × (d ÷ b)`;
+      prompt = `A glowing guide beam marks ${picked.a}/${picked.b} of a ${bridgeLengthM.toFixed(1)} m canyon bridge. Solve the equivalent fraction ${equationTemplate} to snap in the exact count of 1/${denominator} planks!`;
+      hints = [
+        `Step 1: Find the scale factor between denominators: ${denominator} ÷ ${picked.b} = ${mult}.`,
+        `Step 2: Multiply the numerator by the same factor ${mult}: ${picked.a} × ${mult}.`,
+        `Step 3: Exact equivalent fraction: ${targetNum}/${denominator} (${targetNum} planks)!`
+      ];
+    } else {
+      modeCode = 2;
+      const unlikePresets: readonly {
+        a: number;
+        b: number;
+        c: number;
+        d: number;
+        denom: number;
+      }[] = [
+        { a: 1, b: 2, c: 1, d: 4, denom: 8 },
+        { a: 1, b: 4, c: 1, d: 8, denom: 8 },
+        { a: 1, b: 2, c: 1, d: 8, denom: 8 },
+        { a: 1, b: 4, c: 3, d: 8, denom: 8 },
+        { a: 1, b: 2, c: 1, d: 5, denom: 10 },
+        { a: 1, b: 5, c: 3, d: 10, denom: 10 },
+        { a: 2, b: 5, c: 1, d: 10, denom: 10 },
+        { a: 1, b: 3, c: 1, d: 4, denom: 12 },
+        { a: 1, b: 2, c: 1, d: 3, denom: 12 },
+        { a: 1, b: 2, c: 1, d: 6, denom: 12 },
+        { a: 1, b: 4, c: 1, d: 6, denom: 12 },
+        { a: 2, b: 3, c: 1, d: 4, denom: 12 },
+        { a: 1, b: 3, c: 1, d: 6, denom: 12 }
+      ];
+      const picked = pickOne(rng, unlikePresets);
+      denominator = picked.denom;
+      const partA = Math.round((picked.a * denominator) / picked.b);
+      const partB = Math.round((picked.c * denominator) / picked.d);
+      existingNum = partA + partB;
+      targetNum = denominator;
+      helperFracANum = picked.a;
+      helperFracADen = picked.b;
+      helperFracBNum = picked.c;
+      helperFracBDen = picked.d;
+      const missing = targetNum - existingNum;
+      equationTemplate = `${picked.a}/${picked.b} + ${picked.c}/${picked.d} + ?/${denominator} = 1`;
+      formulaDisplay = `a/b + c/d + ?/N = 1   ⇒   convert both beams to /${denominator}`;
+      prompt = `Two helper beams (${picked.a}/${picked.b} and ${picked.c}/${picked.d}) already span part of a ${bridgeLengthM.toFixed(1)} m canyon bridge. Solve ${equationTemplate} to find how many 1/${denominator} planks complete 1 whole!`;
+      hints = [
+        `Step 1: Convert both beams to denominator ${denominator}: ${picked.a}/${picked.b} = ${partA}/${denominator} and ${picked.c}/${picked.d} = ${partB}/${denominator}.`,
+        `Step 2: Add existing planks: ${partA}/${denominator} + ${partB}/${denominator} = ${existingNum}/${denominator}.`,
+        `Step 3: Subtract from 1 whole (${denominator}/${denominator}): ${denominator} − ${existingNum} = ${missing} planks!`
+      ];
+    }
+  } else if (tier === "high") {
+    modeCode = 1;
+    const slopePresets: readonly { a: number; b: number; denom: number }[] = [
+      { a: 3, b: 4, denom: 16 },
+      { a: 1, b: 4, denom: 16 },
+      { a: 5, b: 8, denom: 16 },
+      { a: 7, b: 8, denom: 16 },
+      { a: 5, b: 6, denom: 18 },
+      { a: 2, b: 3, denom: 18 },
+      { a: 1, b: 3, denom: 18 },
+      { a: 4, b: 9, denom: 18 },
+      { a: 7, b: 9, denom: 18 },
+      { a: 3, b: 5, denom: 20 },
+      { a: 4, b: 5, denom: 20 },
+      { a: 3, b: 4, denom: 20 },
+      { a: 7, b: 10, denom: 20 },
+      { a: 5, b: 6, denom: 12 },
+      { a: 3, b: 4, denom: 12 }
+    ];
+    const picked = pickOne(rng, slopePresets);
+    denominator = picked.denom;
+    existingNum = 0;
+    targetNum = Math.round((picked.a * denominator) / picked.b);
+    helperFracANum = picked.a;
+    helperFracADen = picked.b;
+    helperFracBNum = 0;
+    helperFracBDen = denominator;
+    equationTemplate = `${picked.a}/${picked.b} = ?/${denominator}`;
+    formulaDisplay = `rise/run = ${picked.a}/${picked.b} = ?/${denominator}   ⇒   ? = (${picked.a}·${denominator}) / ${picked.b}`;
+    prompt = `An alpine canyon ramp requires an exact rise/run slope ratio of ${picked.a}/${picked.b} built on a ${denominator}-slot modular frame (${bridgeLengthM.toFixed(1)} m span). Solve ${equationTemplate} for the exact plank count!`;
+    hints = [
+      `Step 1: Set up the proportion ${picked.a}/${picked.b} = ?/${denominator}.`,
+      `Step 2: Cross-multiply: ${picked.b} · ? = ${picked.a} × ${denominator} = ${picked.a * denominator}.`,
+      `Step 3: Divide by ${picked.b}: ? = ${targetNum} (${targetNum}/${denominator})!`
+    ];
+  } else {
+    modeCode = 3;
+    const compoundPresets: readonly {
+      a: number;
+      b: number;
+      c: number;
+      d: number;
+      denom: number;
+    }[] = [
+      { a: 3, b: 4, c: 2, d: 3, denom: 12 },
+      { a: 2, b: 3, c: 1, d: 4, denom: 12 },
+      { a: 3, b: 4, c: 1, d: 3, denom: 12 },
+      { a: 5, b: 6, c: 1, d: 2, denom: 12 },
+      { a: 5, b: 6, c: 3, d: 5, denom: 12 },
+      { a: 3, b: 4, c: 3, d: 4, denom: 16 },
+      { a: 3, b: 4, c: 1, d: 2, denom: 16 },
+      { a: 5, b: 8, c: 1, d: 2, denom: 16 },
+      { a: 7, b: 8, c: 1, d: 2, denom: 16 },
+      { a: 2, b: 3, c: 5, d: 6, denom: 18 },
+      { a: 5, b: 6, c: 1, d: 3, denom: 18 },
+      { a: 4, b: 5, c: 3, d: 4, denom: 20 },
+      { a: 3, b: 5, c: 3, d: 4, denom: 20 },
+      { a: 3, b: 4, c: 2, d: 5, denom: 20 },
+      { a: 7, b: 10, c: 1, d: 2, denom: 20 }
+    ];
+    const picked = pickOne(rng, compoundPresets);
+    denominator = picked.denom;
+    existingNum = 0;
+    targetNum = Math.round(
+      (picked.a * picked.c * denominator) / (picked.b * picked.d)
+    );
+    helperFracANum = picked.a;
+    helperFracADen = picked.b;
+    helperFracBNum = picked.c;
+    helperFracBDen = picked.d;
+    equationTemplate = `(${picked.a}/${picked.b}) × (${picked.c}/${picked.d}) = ?/${denominator}`;
+    formulaDisplay = `(a/b) × (c/d) = (a·c)/(b·d) = ?/${denominator}`;
+    prompt = `A two-stage MTB torque hoist applies compound fractional reduction (${picked.a}/${picked.b}) × (${picked.c}/${picked.d}) across a ${denominator}-slot canyon bridge (${bridgeLengthM.toFixed(1)} m). Solve ${equationTemplate}!`;
+    hints = [
+      `Step 1: Multiply numerators and denominators: (${picked.a}×${picked.c}) / (${picked.b}×${picked.d}) = ${picked.a * picked.c}/${picked.b * picked.d}.`,
+      `Step 2: Project onto denominator ${denominator}: (${picked.a * picked.c} × ${denominator}) ÷ ${picked.b * picked.d}.`,
+      `Step 3: Exact plank numerator: ${targetNum}/${denominator}!`
+    ];
+  }
+
+  const sol = solveFractionBridge(denominator, existingNum, targetNum);
+  const exactAnswer = sol.missingPlanks;
+  const unit = `/ ${denominator}`;
+
+  let defaultGuess = exactAnswer >= 3 ? exactAnswer - 2 : exactAnswer + 2;
+  defaultGuess = clamp(defaultGuess, 1, denominator - 1);
+  if (defaultGuess === exactAnswer) {
+    defaultGuess = exactAnswer > 1 ? exactAnswer - 1 : exactAnswer + 1;
+  }
+
+  const guidedByTier = buildFractionBridgeGuided({
+    denominator,
+    existingNum,
+    targetNum,
+    exactAnswer,
+    bridgeLengthM,
+    helperFracANum,
+    helperFracADen,
+    helperFracBNum,
+    helperFracBDen,
+    modeCode,
+    equationTemplate
+  });
+
+  return {
+    id: "bike-fraction-bridge",
+    ...slugs,
+    sport: "bike",
+    tier: "Middle School",
+    title: "Fraction Canyon Bridge",
+    prompt,
+    variableLabel: "Missing Planks (Numerator)",
+    unit,
+    min: 0,
+    max: denominator,
+    step: 1,
+    defaultGuess,
+    exactAnswer,
+    tolerance: 0,
+    formulaDisplay,
+    mathLibStory: buildBikeFractionBridgeStory(
+      seed,
+      modeCode,
+      denominator,
+      existingNum,
+      bridgeLengthM,
+      helperFracANum,
+      helperFracADen,
+      helperFracBNum,
+      helperFracBDen
+    ),
+    answerDenominator: denominator,
+    equationTemplate,
+    hints,
+    params: {
+      denominator,
+      existingNum,
+      targetNum,
+      bridgeLengthM,
+      helperFracANum,
+      helperFracADen,
+      helperFracBNum,
+      helperFracBDen,
+      modeCode
+    },
+    guidedByTier,
+    evaluateAnswer: createEvaluator(exactAnswer, 0, unit),
+    evaluateForTier: createTierEvaluator(exactAnswer, 0, unit, guidedByTier)
+  };
+}
+
+/**
+ * Dynamic parametric generator for `"snow-algebra-gondola"` across all 4 tiers.
+ */
+function generateDynamicSnowAlgebraGondola(
+  tier: LearningTier,
+  _masteryScore: number,
+  rng: () => number,
+  seed: number
+): ChallengeSpec {
+  const slugs = CHALLENGE_CONTRACT_SLUGS["snow-algebra-gondola"];
+
+  let leftCoeffA: number;
+  let leftConstB: number;
+  let rightCoeffC: number;
+  let rightConstD: number;
+  let exactX: number;
+  let equationTemplate: string;
+  let algebraEq: string;
+  let distributiveNote: string | undefined;
+
+  if (tier === "elementary") {
+    leftCoeffA = 1;
+    rightCoeffC = 0;
+    exactX = randInt(rng, 2, 12);
+    leftConstB = randInt(rng, 2, 10);
+    rightConstD = exactX + leftConstB;
+    equationTemplate = `? + ${leftConstB} = ${rightConstD}`;
+    algebraEq = `x + ${leftConstB} = ${rightConstD}`;
+  } else if (tier === "middle") {
+    leftCoeffA = randInt(rng, 2, 5);
+    rightCoeffC = 0;
+    exactX = randInt(rng, 2, 12);
+    const bCandidates: number[] = [];
+    for (let b = -8; b <= 12; b++) {
+      if (b !== 0 && leftCoeffA * exactX + b >= 2) {
+        bCandidates.push(b);
+      }
+    }
+    leftConstB = pickOne(rng, bCandidates);
+    rightConstD = leftCoeffA * exactX + leftConstB;
+    equationTemplate = `${formatLinearSide(leftCoeffA, leftConstB, "?")} = ${rightConstD}`;
+    algebraEq = `${formatLinearSide(leftCoeffA, leftConstB, "x")} = ${rightConstD}`;
+  } else if (tier === "high") {
+    rightCoeffC = randInt(rng, 1, 3);
+    const diff = randInt(rng, 2, 4);
+    leftCoeffA = rightCoeffC + diff;
+    exactX = randInt(rng, 2, 14);
+    const bPool = [-10, -9, -8, -7, -6, -5, -4, -3, -2, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    leftConstB = pickOne(rng, bPool);
+    rightConstD = (leftCoeffA - rightCoeffC) * exactX + leftConstB;
+    equationTemplate = `${formatLinearSide(leftCoeffA, leftConstB, "?")} = ${formatLinearSide(rightCoeffC, rightConstD, "?")}`;
+    algebraEq = `${formatLinearSide(leftCoeffA, leftConstB, "x")} = ${formatLinearSide(rightCoeffC, rightConstD, "x")}`;
+  } else {
+    const useDistributive = ((Math.floor(seed) % 2) + 2) % 2 === 0;
+    if (useDistributive) {
+      const outer = pickOne(rng, [2, 3, 4]);
+      const innerA = pickOne(rng, [2, 3, 4]);
+      const innerB = pickOne(rng, [-6, -5, -4, -3, -2, 2, 3, 4, 5]);
+      leftCoeffA = outer * innerA;
+      leftConstB = outer * innerB;
+      rightCoeffC = randInt(rng, 1, Math.min(5, leftCoeffA - 2));
+      exactX = randInt(rng, 3, 14);
+      rightConstD = (leftCoeffA - rightCoeffC) * exactX + leftConstB;
+      equationTemplate = `${outer}(${formatLinearSide(innerA, innerB, "?")}) = ${formatLinearSide(rightCoeffC, rightConstD, "?")}`;
+      algebraEq = `${outer}(${formatLinearSide(innerA, innerB, "x")}) = ${formatLinearSide(rightCoeffC, rightConstD, "x")}`;
+      distributiveNote = `${outer}(${formatLinearSide(innerA, innerB, "x")}) = ${formatLinearSide(leftCoeffA, leftConstB, "x")}`;
+    } else {
+      rightCoeffC = randInt(rng, 2, 5);
+      const diff = randInt(rng, 3, 6);
+      leftCoeffA = rightCoeffC + diff;
+      exactX = randInt(rng, 3, 15);
+      leftConstB = pickOne(rng, [-18, -15, -12, -9, -7, -5, 6, 9, 12]);
+      rightConstD = (leftCoeffA - rightCoeffC) * exactX + leftConstB;
+      equationTemplate = `${formatLinearSide(leftCoeffA, leftConstB, "?")} = ${formatLinearSide(rightCoeffC, rightConstD, "?")}`;
+      algebraEq = `${formatLinearSide(leftCoeffA, leftConstB, "x")} = ${formatLinearSide(rightCoeffC, rightConstD, "x")}`;
+    }
+  }
+
+  const sol = solveLinearAlgebraBalance(
+    leftCoeffA,
+    leftConstB,
+    rightCoeffC,
+    rightConstD
+  );
+  const exactAnswer = Math.round(sol.exactX);
+  const min = 0;
+  const max = Math.max(20, exactAnswer + 8);
+  let defaultGuess = exactAnswer >= 5 ? exactAnswer - 3 : exactAnswer + 3;
+  defaultGuess = clamp(defaultGuess, 1, max - 1);
+  if (defaultGuess === exactAnswer) {
+    defaultGuess = exactAnswer > 1 ? exactAnswer - 1 : exactAnswer + 1;
+  }
+
+  const guidedByTier = buildAlgebraGondolaGuided({
+    leftCoeffA,
+    leftConstB,
+    rightCoeffC,
+    rightConstD,
+    exactX: exactAnswer,
+    equationTemplate,
+    algebraEq,
+    distributiveNote
+  });
+
+  const netCoeff = leftCoeffA - rightCoeffC;
+  const netConst = rightConstD - leftConstB;
+
+  return {
+    id: "snow-algebra-gondola",
+    ...slugs,
+    sport: "snow",
+    tier: "Middle School",
+    title: "Alpine Balance Algebra",
+    prompt: `The Ski Patrol gondola balance scale reads ${algebraEq}. Solve for the exact integer weight x (kg) of each mystery gear crate so both pans hang level!`,
+    variableLabel: "Mystery Crate Weight (x)",
+    unit: "kg",
+    min,
+    max,
+    step: 1,
+    defaultGuess,
+    exactAnswer,
+    tolerance: 0,
+    formulaDisplay: "a·x + b = c·x + d   ⇒   x = (d − b) / (a − c)",
+    mathLibStory: buildSnowAlgebraGondolaStory(seed, algebraEq),
+    equationTemplate,
+    hints: [
+      `Step 1: Keep both pans balanced by collecting x terms on one side: (${leftCoeffA} − ${rightCoeffC})x = ${netCoeff}x.`,
+      `Step 2: Collect constants on the opposite side: ${rightConstD} − (${leftConstB}) = ${netConst}.`,
+      `Step 3: Divide both sides by ${netCoeff}: x = ${netConst} ÷ ${netCoeff} = ${exactAnswer} kg!`
+    ],
+    params: {
+      leftCoeffA,
+      leftConstB,
+      rightCoeffC,
+      rightConstD,
+      exactX: exactAnswer
+    },
+    guidedByTier,
+    evaluateAnswer: createEvaluator(exactAnswer, 0, "kg"),
+    evaluateForTier: createTierEvaluator(exactAnswer, 0, "kg", guidedByTier)
+  };
+}
+
+/**
+ * Deterministic parametric problem generator for all 9 Adventure Lab challenges.
  *
  * Uses `mulberry32(seed)` so identical `(id, tier, masteryScore, seed)` tuples
  * always produce the exact same `ChallengeSpec` — with freshly solved exact
- * answers, slider bounds, evaluators, and fully interpolated 4-tier guided
+ * answers, slider bounds, evaluators, rotating `mathLibStory` templates,
+ * symbolic `equationTemplate` with `?`, and fully interpolated 4-tier guided
  * curricula.
  */
 export function generateDynamicChallenge(
@@ -4645,18 +6116,22 @@ export function generateDynamicChallenge(
 
   switch (id) {
     case "skate-10-stair-gap":
-      return generateDynamicSkate10Stair(tier, clampedMastery, rng);
+      return generateDynamicSkate10Stair(tier, clampedMastery, rng, seed);
     case "skate-planet-ollie":
-      return generateDynamicSkatePlanetOllie(tier, clampedMastery, rng);
+      return generateDynamicSkatePlanetOllie(tier, clampedMastery, rng, seed);
     case "snow-park-sweet-spot":
-      return generateDynamicSnowParkSweetSpot(tier, clampedMastery, rng);
+      return generateDynamicSnowParkSweetSpot(tier, clampedMastery, rng, seed);
     case "snow-energy-drop":
-      return generateDynamicSnowEnergyDrop(tier, clampedMastery, rng);
+      return generateDynamicSnowEnergyDrop(tier, clampedMastery, rng, seed);
+    case "snow-algebra-gondola":
+      return generateDynamicSnowAlgebraGondola(tier, clampedMastery, rng, seed);
     case "surf-hollow-barrel":
-      return generateDynamicSurfHollowBarrel(tier, clampedMastery, rng);
+      return generateDynamicSurfHollowBarrel(tier, clampedMastery, rng, seed);
     case "surf-buoyancy-catch":
-      return generateDynamicSurfBuoyancyCatch(tier, clampedMastery, rng);
+      return generateDynamicSurfBuoyancyCatch(tier, clampedMastery, rng, seed);
     case "bike-canyon-drop":
-      return generateDynamicBikeCanyonDrop(tier, clampedMastery, rng);
+      return generateDynamicBikeCanyonDrop(tier, clampedMastery, rng, seed);
+    case "bike-fraction-bridge":
+      return generateDynamicBikeFractionBridge(tier, clampedMastery, rng, seed);
   }
 }

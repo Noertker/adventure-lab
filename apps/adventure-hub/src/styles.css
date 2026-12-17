@@ -3849,3 +3849,67 @@ body,
   background: rgba(14, 165, 233, 0.22);
   color: #ffffff;
 }
+
+/* Roadschool Atlas Adventure Story Card, Symbolic "?" Equation & Fraction Answer Box */
+.wt-story-card {
+  background: linear-gradient(
+    135deg,
+    rgba(245, 158, 11, 0.14),
+    rgba(14, 165, 233, 0.14)
+  );
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wt-story-badge {
+  font-size: 0.65rem;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
+.wt-story-text {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.44;
+  color: #f1f5f9;
+  font-weight: 600;
+}
+
+.wt-eq-template {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wt-answer-input-wrap.fraction-wrap {
+  border-color: #10b981;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.28);
+  padding: 4px 12px;
+}
+
+.wt-answer-input-wrap.fraction-wrap .wt-answer-input {
+  width: 48px;
+  text-align: center;
+}
+
+.wt-frac-slash {
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: #94a3b8;
+  line-height: 1;
+}
+
+.wt-frac-denom {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #6ee7b7;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
