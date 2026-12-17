@@ -108,18 +108,26 @@ export type {
 } from "./replay.js";
 
 export {
+  LEARNING_TIERS,
+  getLearningTierMeta,
   CHALLENGES,
   CHALLENGE_LIST,
   getChallengeById,
   getChallengesBySport,
   solveSkate10StairGap,
-  solvePlanetOllie
+  solvePlanetOllie,
+  solveBikeCanyonDrop
 } from "./challenges.js";
 export type {
+  LearningTier,
+  LearningTierMeta,
+  GuidedStep,
+  TierCurriculum,
   ChallengeSport,
   ChallengeTier,
   ChallengeId,
   ChallengeEvaluation,
   ChallengeSpec,
-  PlanetOllieSolution
+  PlanetOllieSolution,
+  BikeCanyonDropSolution
 } from "./challenges.js";

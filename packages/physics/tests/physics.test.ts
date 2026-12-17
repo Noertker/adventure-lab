@@ -9,6 +9,7 @@ import {
   FORCE_STYLE_META,
   FixedStepAccumulator,
   ForceRegistry,
+  LEARNING_TIERS,
   MAX_FRAME_DT,
   PLANET_LIST,
   PLANET_PRESETS,
@@ -30,6 +31,7 @@ import {
   findNearestOnPolyline,
   getChallengeById,
   getChallengesBySport,
+  getLearningTierMeta,
   lerp,
   lerpAngle,
   mulberry32,
@@ -37,6 +39,7 @@ import {
   sampleHeightfieldNormal,
   samplePolylineAtT,
   smoothstep,
+  solveBikeCanyonDrop,
   solveMinimumBoardVolumeL,
   solvePeriodForIribarren,
   solvePlanetOllie,
@@ -52,7 +55,8 @@ import {
   vec3Normalize,
   wrapAngle,
   type BallisticBody,
-  type ForceKind
+  type ForceKind,
+  type LearningTier
 } from "../src/index.js";
 
 function assertRelClose(
@@ -616,14 +620,16 @@ describe("30 Hz ReplayBuffer", () => {
 });
 
 describe("Solve-Then-Send Challenges — 120 Hz Numerical Verification (< 0.5%)", () => {
-  it("includes all 6 challenges with valid evaluators and sport filtering", () => {
-    assert.equal(CHALLENGE_LIST.length, 6);
-    assert.equal(Object.keys(CHALLENGES).length, 6);
+  it("includes all 7 challenges with valid evaluators and sport filtering", () => {
+    assert.equal(CHALLENGE_LIST.length, 7);
+    assert.equal(Object.keys(CHALLENGES).length, 7);
     assertRelClose(computeHorizontalGapMinSpeed(1.8, 4.2, 9.81, 0), 6.9332, 0.0005);
+    assertRelClose(computeHorizontalGapMinSpeed(8.0, 10.0, 9.81, 0), 7.8302, 0.0005);
     assertRelClose(computeSpeedForProjectileRange(18, 30, 9.81), 14.2793, 0.0005);
     assert.equal(getChallengesBySport("skate").length, 2);
     assert.equal(getChallengesBySport("snow").length, 2);
     assert.equal(getChallengesBySport("surf").length, 2);
+    assert.equal(getChallengesBySport("bike").length, 1);
 
     for (const c of CHALLENGE_LIST) {
       const exactEval = c.evaluateAnswer(c.exactAnswer);
@@ -760,5 +766,128 @@ describe("Solve-Then-Send Challenges — 120 Hz Numerical Verification (< 0.5%)"
 
     const buoy = computeSurfboardBuoyancy(spec.exactAnswer, 70, SEAWATER_DENSITY_KG_M3);
     assertRelClose(buoy.supportPercent, 50.0, 0.005, "buoyancy support percentage");
+  });
+
+  it("bike-canyon-drop: 7.83 m/s roll-off from 8.0 m cliff clears 10.0 m canyon at 120 Hz", () => {
+    const spec = getChallengeById("bike-canyon-drop");
+    assert.equal(spec.sport, "bike");
+    assert.equal(spec.unit, "m/s");
+    assertAbsClose(spec.exactAnswer, 7.83, 0.01);
+    assert.equal(spec.params.dropM, 8.0);
+    assert.equal(spec.params.gapM, 10.0);
+    assert.equal(spec.params.massKg, 88);
+    assert.equal(spec.params.catchSlopeDeg, 35);
+
+    const sol = solveBikeCanyonDrop(8.0, 10.0, STANDARD_GRAVITY_MS2);
+    assertRelClose(sol.fallTimeSec, 1.2771, 0.001, "canyon drop fall time");
+    assertRelClose(sol.minRollOffSpeedMs, 7.8302, 0.001, "canyon drop speed");
+    assertRelClose(sol.impactVerticalSpeedMs, 12.5284, 0.001, "canyon vertical impact speed");
+    assertRelClose(sol.impactSpeedMs, 14.774, 0.001, "canyon total impact speed");
+
+    const pred = predictTrajectory(
+      { x: 0, y: 8.0, z: 0 },
+      { x: 0, y: 0, z: -spec.exactAnswer },
+      STANDARD_GRAVITY_MS2
+    );
+    assertRelClose(pred.horizontalRangeM, 10.0, 0.005, "120 Hz canyon drop range");
+    assertRelClose(pred.flightTimeSec, sol.fallTimeSec, 0.005, "120 Hz canyon flight time");
+  });
+});
+
+describe("4-Tier Guided Learning Ladder Curriculum", () => {
+  it("exposes all 4 ordered LEARNING_TIERS with metadata and complete curricula for all 7 challenges", () => {
+    const expectedIds: LearningTier[] = ["elementary", "middle", "high", "college"];
+    assert.deepStrictEqual(
+      LEARNING_TIERS.map((t) => t.id),
+      expectedIds
+    );
+    for (const tier of expectedIds) {
+      const meta = getLearningTierMeta(tier);
+      assert.equal(meta.id, tier);
+      assert.ok(meta.label.length > 0);
+      assert.ok(meta.gradeBand.length > 0);
+      assert.ok(meta.emoji.length > 0);
+      assert.ok(meta.shortDesc.length > 0);
+    }
+
+    for (const spec of CHALLENGE_LIST) {
+      const mults = expectedIds.map((t) => spec.guidedByTier[t].toleranceMult);
+      assert.ok(
+        mults[0] > mults[1] && mults[1] > mults[2] && mults[2] > mults[3],
+        `${spec.id} tolerance multipliers must strictly tighten from elementary to college`
+      );
+
+      for (const tier of expectedIds) {
+        const cur = spec.guidedByTier[tier];
+        assert.equal(cur.tier, tier);
+        assert.ok(cur.conceptHook.length > 20, `${spec.id}/${tier} missing conceptHook`);
+        assert.ok(cur.prompt.length > 20, `${spec.id}/${tier} missing prompt`);
+        assert.ok(cur.formula.length > 3, `${spec.id}/${tier} missing formula`);
+        assert.ok(cur.workedSolution.length > 20, `${spec.id}/${tier} missing workedSolution`);
+        assert.ok(cur.tooLowCoach.length > 10, `${spec.id}/${tier} missing tooLowCoach`);
+        assert.ok(cur.tooHighCoach.length > 10, `${spec.id}/${tier} missing tooHighCoach`);
+        assert.ok(cur.successCoach.length > 10, `${spec.id}/${tier} missing successCoach`);
+
+        assert.equal(cur.steps.length, 3, `${spec.id}/${tier} must have 3 steps`);
+        assert.deepStrictEqual(
+          cur.steps.map((s) => s.stepNumber),
+          [1, 2, 3]
+        );
+
+        const step1 = cur.steps[0];
+        assert.ok(
+          step1.checkPrompt && step1.checkPrompt.length > 10,
+          `${spec.id}/${tier} Step 1 must have checkPrompt`
+        );
+        assert.ok(
+          step1.checkChoices && step1.checkChoices.length === 3,
+          `${spec.id}/${tier} Step 1 must have 3 checkChoices`
+        );
+        const correctCount = step1.checkChoices.filter((c) => c.isCorrect).length;
+        assert.equal(
+          correctCount,
+          1,
+          `${spec.id}/${tier} Step 1 must have exactly 1 correct choice`
+        );
+        for (const choice of step1.checkChoices) {
+          assert.ok(choice.label.length > 3);
+          assert.ok(choice.explanation.length > 10);
+        }
+
+        // Verify evaluateForTier behavior
+        const exactEval = spec.evaluateForTier(spec.exactAnswer, tier);
+        assert.equal(exactEval.passed, true);
+        assert.equal(exactEval.stars, 3);
+        assert.ok(exactEval.feedback.includes(cur.successCoach));
+
+        const lowEval = spec.evaluateForTier(spec.min, tier);
+        assert.equal(lowEval.passed, false);
+        assert.equal(lowEval.direction, "too_low");
+        assert.ok(lowEval.feedback.includes(cur.tooLowCoach));
+
+        const highEval = spec.evaluateForTier(spec.max, tier);
+        assert.equal(highEval.passed, false);
+        assert.equal(highEval.direction, "too_high");
+        assert.ok(highEval.feedback.includes(cur.tooHighCoach));
+      }
+
+      // An offset of 1.5 * baseTolerance must pass Elementary (2.2x) but fail High (1.0x) & College (0.65x)
+      const midOffsetVal = spec.exactAnswer + spec.tolerance * 1.5;
+      assert.equal(
+        spec.evaluateForTier(midOffsetVal, "elementary").passed,
+        true,
+        `${spec.id} 1.5x base tol must pass elementary`
+      );
+      assert.equal(
+        spec.evaluateForTier(midOffsetVal, "high").passed,
+        false,
+        `${spec.id} 1.5x base tol must fail high`
+      );
+      assert.equal(
+        spec.evaluateForTier(midOffsetVal, "college").passed,
+        false,
+        `${spec.id} 1.5x base tol must fail college`
+      );
+    }
   });
 });

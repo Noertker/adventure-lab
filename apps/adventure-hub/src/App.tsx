@@ -1,12 +1,15 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   CHALLENGES,
   CHALLENGE_LIST,
   DEFAULT_FIDELITY,
+  LEARNING_TIERS,
   PLANET_LIST,
+  getLearningTierMeta,
   type ChallengeId,
   type ChallengeSport,
   type EnergySnapshot,
+  type LearningTier,
   type PhysicsFidelity,
   type PlanetId
 } from "@adventure-lab/physics";
@@ -162,19 +165,52 @@ const PLAYABLE_GAMES: readonly PlayableGameCard[] = [
 const SPORT_ICON: Record<ChallengeSport, string> = {
   skate: "🛹",
   snow: "🏔️",
-  surf: "🌊"
+  surf: "🌊",
+  bike: "🚵"
 };
 
 const SPORT_LABEL: Record<ChallengeSport, string> = {
   skate: "Skate Lab",
   snow: "SnowLab",
-  surf: "SwellLab"
+  surf: "SwellLab",
+  bike: "Bike Lab"
 };
+
+const SPORT_FULL_GAME: Record<ChallengeSport, { name: string; url: string }> = {
+  skate: { name: "Skate Lab", url: "https://noertker.github.io/skate-lab/" },
+  snow: { name: "SnowLab", url: "https://noertker.github.io/snow-lab/" },
+  surf: { name: "SwellLab", url: "https://noertker.github.io/swell-lab/" },
+  bike: { name: "Bike Lab", url: "https://noertker.github.io/bike-lab/" }
+};
+
+const TIER_STORAGE_KEY = "gravity-lab-tier";
+
+function loadSavedTier(): LearningTier {
+  try {
+    const raw = window.localStorage.getItem(TIER_STORAGE_KEY);
+    if (
+      raw === "elementary" ||
+      raw === "middle" ||
+      raw === "high" ||
+      raw === "college"
+    ) {
+      return raw;
+    }
+  } catch {
+    // Ignore storage read errors in restricted contexts
+  }
+  return "middle";
+}
 
 export const App: React.FC = () => {
   const [view, setView] = useState<AppView>("hub");
   const [challengeId, setChallengeId] =
     useState<ChallengeId>("skate-10-stair-gap");
+  const [learningTier, setLearningTier] = useState<LearningTier>(loadSavedTier);
+  const [streakCount, setStreakCount] = useState(0);
+  const [missCount, setMissCount] = useState(0);
+  const lastProcessedOutcomeRef = useRef<LabRunOutcome | null>(null);
+
   const [guesses, setGuesses] = useState<Record<ChallengeId, number>>(() => {
     const map = {} as Record<ChallengeId, number>;
     for (const c of CHALLENGE_LIST) {
@@ -201,10 +237,26 @@ export const App: React.FC = () => {
 
   const activeChallenge = CHALLENGES[challengeId];
   const currentGuess = guesses[challengeId];
+  const activeTierMeta = getLearningTierMeta(learningTier);
+  const activeFullGame = SPORT_FULL_GAME[activeChallenge.sport];
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TIER_STORAGE_KEY, learningTier);
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [learningTier]);
+
+  const handleChangeTier = useCallback((tier: LearningTier) => {
+    setLearningTier(tier);
+    setMissCount(0);
+  }, []);
 
   const handleSelectChallenge = useCallback(
     (id: ChallengeId, preservePlanet = false) => {
       setChallengeId(id);
+      setMissCount(0);
       setFrozen(false);
       setSelectedForceId(null);
       if (!preservePlanet && id !== "skate-planet-ollie") {
@@ -251,14 +303,28 @@ export const App: React.FC = () => {
   const handleTelemetry = useCallback((next: LabTelemetry) => {
     setTelemetry(next);
     const outcome: LabRunOutcome | null = next.outcome;
-    if (outcome && outcome.evaluation.stars > 0) {
-      setBestStars((prev) => {
-        const cur = prev[outcome.challengeId] ?? 0;
-        if (outcome.evaluation.stars > cur) {
-          return { ...prev, [outcome.challengeId]: outcome.evaluation.stars };
-        }
-        return prev;
-      });
+    if (!outcome) {
+      lastProcessedOutcomeRef.current = null;
+      return;
+    }
+    if (outcome !== lastProcessedOutcomeRef.current) {
+      lastProcessedOutcomeRef.current = outcome;
+      if (outcome.evaluation.passed) {
+        setStreakCount((s) => s + 1);
+        setMissCount(0);
+      } else {
+        setStreakCount(0);
+        setMissCount((m) => m + 1);
+      }
+      if (outcome.evaluation.stars > 0) {
+        setBestStars((prev) => {
+          const cur = prev[outcome.challengeId] ?? 0;
+          if (outcome.evaluation.stars > cur) {
+            return { ...prev, [outcome.challengeId]: outcome.evaluation.stars };
+          }
+          return prev;
+        });
+      }
     }
   }, []);
 
@@ -310,20 +376,20 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
-      {/* Top Adventure Lab Navigation & Global STEM Bar */}
+      {/* Top Gravity Lab Navigation & Global STEM Bar */}
       <header className="top-bar">
         <button
           type="button"
           className="brand-group brand-btn"
           onClick={() => setView("hub")}
-          title="Go to Adventure Lab Portal"
+          title="Go to Gravity Lab Portal"
         >
           <div className="brand-logo" aria-hidden="true">
             ⚡
           </div>
           <div className="brand-text">
-            <span className="brand-title">ADVENTURE LAB</span>
-            <span className="brand-subtitle">3D GAMES &amp; PHYSICS PORTAL</span>
+            <span className="brand-title">GRAVITY LAB</span>
+            <span className="brand-subtitle">3D PHYSICS PLAYGROUND &amp; GAMES</span>
           </div>
         </button>
 
@@ -477,6 +543,7 @@ export const App: React.FC = () => {
         <div className="stage-container">
           <LabScene
             challengeId={challengeId}
+            learningTier={learningTier}
             userValue={currentGuess}
             planetId={planetId}
             fidelity={fidelity}
@@ -496,12 +563,18 @@ export const App: React.FC = () => {
             <>
               <SolveThenSendPanel
                 challenge={activeChallenge}
+                learningTier={learningTier}
+                onChangeTier={handleChangeTier}
                 userValue={currentGuess}
                 onChangeValue={handleGuessChange}
                 planetId={planetId}
                 onChangePlanet={setPlanetId}
                 status={telemetry.status}
                 outcome={telemetry.outcome}
+                streakCount={streakCount}
+                missCount={missCount}
+                fullGameUrl={activeFullGame.url}
+                fullGameName={activeFullGame.name}
                 onSendIt={handleSendIt}
                 onReset={handleReset}
                 onNextChallenge={handleNextChallenge}
@@ -527,28 +600,28 @@ export const App: React.FC = () => {
             </>
           )}
 
-          {/* Unified Adventure Lab Games & Physics Experiments Portal */}
+          {/* Unified Gravity Lab Games & Guided 3D Physics Experiments Portal */}
           {view === "hub" && (
             <section
               className="hub-overlay"
-              aria-label="Adventure Lab Games and Physics Experiments Portal"
+              aria-label="Gravity Lab Games and Guided 3D Physics Experiments Portal"
             >
               <div className="hub-inner">
                 {/* Vibrant Welcome Hero */}
                 <div className="hub-hero">
                   <div className="hub-hero-copy">
                     <span className="hub-eyebrow">
-                      ⚡ ADVENTURE LAB · FAMILY 3D ARCADE &amp; STEM STUDIO
+                      ⚡ GRAVITY LAB · INTERACTIVE 3D PHYSICS PLAYGROUND &amp; GAMES
                     </span>
                     <h1 className="hub-heading">
-                      Play 3D Action Games. Run Real Physics!
+                      Play 3D Action Games. Master Real Physics!
                     </h1>
                     <p className="hub-subheading">
                       Launch straight into 5 custom-built 3D browser games — from
                       surfing 30 ft ocean barrels and riding mountain bears to
                       stomp-landing canyon mega-drops and rescuing prisoners with
-                      Snowflake — then dive into 6 interactive 3D physics
-                      experiments!
+                      Snowflake — then dive into {CHALLENGE_LIST.length} guided
+                      3D physics experiments tailored from Elementary to College!
                     </p>
                     <div className="hero-actions">
                       <button
@@ -563,7 +636,7 @@ export const App: React.FC = () => {
                         className="hero-btn hero-btn-secondary"
                         onClick={() => scrollToSection("experiments-section")}
                       >
-                        🧪 Explore 6 Physics Experiments
+                        🧪 Explore {CHALLENGE_LIST.length} Guided Experiments
                       </button>
                     </div>
                   </div>
@@ -674,22 +747,22 @@ export const App: React.FC = () => {
                 </div>
 
                 {/* ============================================================
-                    SECTION 2: Interactive 3D Physics Experiments (Solve-Then-Send Lab)
+                    SECTION 2: Guided 3D Physics Experiments (4-Tier Solve-Then-Send Lab)
                    ============================================================ */}
                 <div id="experiments-section" className="portal-section">
                   <div className="section-banner">
                     <div>
                       <span className="section-kicker kicker-lab">
-                        🧪 SECTION 2 · BUILT-IN SOLVE-THEN-SEND 3D LAB
+                        🧪 SECTION 2 · 4-TIER GUIDED 3D PHYSICS LAB
                       </span>
                       <h2 className="section-heading">
-                        Interactive 3D Physics Experiments
+                        Guided 3D Physics Experiments
                       </h2>
                       <p className="section-desc">
-                        Solve the real physics equation, dial in your speed,
-                        height, wave period, or board volume, and hit{" "}
-                        <strong>SEND IT!</strong> Inspect live 3D Force Vectors,
-                        Free-Body Diagrams, and test across planetary gravities.
+                        Pick your math level below and click any of the{" "}
+                        <strong>{CHALLENGE_LIST.length} experiments</strong> to
+                        launch straight into step-by-step guided coaching, live
+                        3D Force Vectors, and planetary gravity testing!
                       </p>
                     </div>
                     <button
@@ -699,6 +772,44 @@ export const App: React.FC = () => {
                     >
                       Open Full 3D Lab →
                     </button>
+                  </div>
+
+                  {/* Pick Your Math Level — 4-Tier Selector Bar */}
+                  <div
+                    className="portal-tier-bar"
+                    role="group"
+                    aria-label="Pick Your Math Level"
+                  >
+                    <div className="portal-tier-heading">
+                      <span className="portal-tier-kicker">
+                        🎯 PICK YOUR MATH LEVEL
+                      </span>
+                      <span className="portal-tier-active-desc">
+                        {activeTierMeta.emoji} {activeTierMeta.label} (
+                        {activeTierMeta.gradeBand}) — {activeTierMeta.shortDesc}
+                      </span>
+                    </div>
+                    <div className="portal-tier-pills">
+                      {LEARNING_TIERS.map((t) => {
+                        const active = t.id === learningTier;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            className={`portal-tier-pill ${active ? "active" : ""}`}
+                            onClick={() => handleChangeTier(t.id)}
+                          >
+                            <span className="portal-tier-emoji" aria-hidden="true">
+                              {t.emoji}
+                            </span>
+                            <span className="portal-tier-meta">
+                              <strong>{t.label}</strong>
+                              <small>{t.gradeBand}</small>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* Interactive STEM Lab Capabilities & Planetary Gravity Picker */}
@@ -736,10 +847,11 @@ export const App: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* All 6 Built-In 3D Kinematics Experiments */}
+                  {/* All 7 Built-In Guided 3D Physics Experiments */}
                   <div className="experiments-grid">
                     {CHALLENGE_LIST.map((ch) => {
                       const stars = bestStars[ch.id] ?? 0;
+                      const tierGuided = ch.guidedByTier[learningTier];
                       return (
                         <article
                           key={ch.id}
@@ -751,7 +863,9 @@ export const App: React.FC = () => {
                             >
                               {SPORT_ICON[ch.sport]} {SPORT_LABEL[ch.sport]}
                             </span>
-                            <span className="exp-tier-pill">{ch.tier}</span>
+                            <span className="exp-tier-pill">
+                              {activeTierMeta.emoji} {activeTierMeta.label}
+                            </span>
                             <span
                               className="exp-stars"
                               aria-label={`${stars} of 3 stars earned`}
@@ -770,10 +884,12 @@ export const App: React.FC = () => {
                           </div>
 
                           <h3 className="experiment-title">{ch.title}</h3>
-                          <p className="experiment-prompt">{ch.prompt}</p>
+                          <p className="experiment-prompt">
+                            {tierGuided.prompt}
+                          </p>
 
                           <div className="experiment-formula">
-                            <code>{ch.formulaDisplay}</code>
+                            <code>{tierGuided.formula}</code>
                           </div>
 
                           <button
@@ -781,7 +897,9 @@ export const App: React.FC = () => {
                             className="experiment-launch-btn"
                             onClick={() => handleSelectChallenge(ch.id, true)}
                           >
-                            <span>🧪 Launch 3D Experiment</span>
+                            <span>
+                              {activeTierMeta.emoji} Start Guided Experiment
+                            </span>
                             <span aria-hidden="true">→</span>
                           </button>
                         </article>
@@ -793,7 +911,7 @@ export const App: React.FC = () => {
                 {/* Portal Footer */}
                 <footer className="hub-footer">
                   <span>
-                    ⚡ <strong>Adventure Lab</strong> — Deterministic 120 Hz
+                    ⚡ <strong>Gravity Lab</strong> — Deterministic 120 Hz
                     Physics &amp; 3D Action Games
                   </span>
                   <span className="hub-footer-keys">

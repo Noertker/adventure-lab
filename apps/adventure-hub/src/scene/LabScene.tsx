@@ -31,8 +31,10 @@ import {
   type ChallengeId,
   type EnergySnapshot,
   type ForceEntry,
+  type LearningTier,
   type PhysicsFidelity,
   type PlanetId,
+  type TierCurriculum,
   type Vec3
 } from "@adventure-lab/physics";
 import { ForceVectorOverlay } from "../components/ForceVectorOverlay";
@@ -69,6 +71,7 @@ export interface LabTelemetry {
 
 export interface LabSceneProps {
   challengeId: ChallengeId;
+  learningTier: LearningTier;
   userValue: number;
   planetId: PlanetId;
   fidelity: PhysicsFidelity;
@@ -85,6 +88,7 @@ export interface LabSceneProps {
 
 interface BridgeConfig {
   challengeId: ChallengeId;
+  learningTier: LearningTier;
   userValue: number;
   planetId: PlanetId;
   fidelity: PhysicsFidelity;
@@ -140,6 +144,7 @@ const DEFAULT_POSE: LabPose = {
 class LabBridgeStore {
   private config: BridgeConfig = {
     challengeId: "skate-10-stair-gap",
+    learningTier: "middle",
     userValue: CHALLENGES["skate-10-stair-gap"].defaultGuess,
     planetId: "earth",
     fidelity: "textbook",
@@ -179,6 +184,7 @@ class LabBridgeStore {
     const prev = this.config;
     if (
       prev.challengeId === next.challengeId &&
+      prev.learningTier === next.learningTier &&
       prev.userValue === next.userValue &&
       prev.planetId === next.planetId &&
       prev.fidelity === next.fidelity &&
@@ -234,6 +240,12 @@ class LabBridgeStore {
         this.orbit.distance = 7.4;
         this.orbit.target.set(0, 0.35, -0.3);
         break;
+      case "bike-canyon-drop":
+        this.orbit.yaw = 1.02;
+        this.orbit.pitch = 0.24;
+        this.orbit.distance = 25.5;
+        this.orbit.target.set(0, 8.8, -5.0);
+        break;
     }
   }
 }
@@ -251,6 +263,23 @@ function stairSurfaceY(z: number): number {
 const DEG30 = (30 * Math.PI) / 180;
 const SIN30 = Math.sin(DEG30);
 const COS30 = Math.cos(DEG30);
+
+const DEG35 = (35 * Math.PI) / 180;
+const SIN35 = Math.sin(DEG35);
+const COS35 = Math.cos(DEG35);
+const TAN35 = Math.tan(DEG35);
+const BIKE_CATCH_RUN = 8.0; // z = -10..-18
+const BIKE_CATCH_LIP_Y = BIKE_CATCH_RUN * TAN35; // ~5.60 m (meets desert floor y = 0 at z = -18)
+const BIKE_CLIFF_Y = BIKE_CATCH_LIP_Y + 8.0; // ~13.60 m (exact 8.00 m vertical drop to catch-slope lip!)
+
+function canyonSurfaceY(z: number): number {
+  if (z >= 0) return BIKE_CLIFF_Y;
+  if (z > -10.0) return 0;
+  if (z >= -18.0) {
+    return Math.max(0, BIKE_CATCH_LIP_Y - (-z - 10.0) * TAN35);
+  }
+  return 0;
+}
 
 function interpolatePose(a: LabPose, b: LabPose, alpha: number): LabPose {
   return {
@@ -278,7 +307,8 @@ function buildDynamicEvaluation(
   userValue: number,
   exactAnswer: number,
   tolerance: number,
-  unit: string
+  unit: string,
+  tierSpec?: TierCurriculum
 ): ChallengeEvaluation {
   const errorAbs = Math.abs(userValue - exactAnswer);
   const errorPct =
@@ -294,12 +324,23 @@ function buildDynamicEvaluation(
   else if (errorAbs <= tolerance * 2) stars = 1;
   else stars = 0;
 
-  const feedback =
-    stars >= 2
-      ? `Dialed in! ${userValue.toFixed(2)} ${unit} hits the target window (exact ${exactAnswer.toFixed(2)} ${unit}).`
-      : direction === "too_low"
-        ? `Too low by ${errorAbs.toFixed(2)} ${unit} — try raising your value.`
-        : `Too high by ${errorAbs.toFixed(2)} ${unit} — dial it down slightly.`;
+  let feedback: string;
+  if (tierSpec) {
+    if (stars >= 2) {
+      feedback = `${tierSpec.successCoach} (${userValue.toFixed(2)} ${unit} hits the target zone; exact ${exactAnswer.toFixed(2)} ${unit}.)`;
+    } else if (direction === "too_low") {
+      feedback = `${tierSpec.tooLowCoach} (Short by ${errorAbs.toFixed(2)} ${unit}, ${errorPct.toFixed(1)}%.)`;
+    } else {
+      feedback = `${tierSpec.tooHighCoach} (Over by ${errorAbs.toFixed(2)} ${unit}, ${errorPct.toFixed(1)}%.)`;
+    }
+  } else {
+    feedback =
+      stars >= 2
+        ? `Dialed in! ${userValue.toFixed(2)} ${unit} hits the target window (exact ${exactAnswer.toFixed(2)} ${unit}).`
+        : direction === "too_low"
+          ? `Too low by ${errorAbs.toFixed(2)} ${unit} — try raising your value.`
+          : `Too high by ${errorAbs.toFixed(2)} ${unit} — dial it down slightly.`;
+  }
 
   return {
     passed,
@@ -320,6 +361,7 @@ function getSkyColor(challengeId: ChallengeId, planetId: PlanetId): string {
   const sport = CHALLENGES[challengeId].sport;
   if (sport === "snow") return "#9bd4ff";
   if (sport === "surf") return "#7cd8f7";
+  if (sport === "bike") return "#82caf9";
   return "#8ecdf8";
 }
 
@@ -540,6 +582,181 @@ const SurferRider: React.FC<{
           </mesh>
         </group>
       )}
+    </group>
+  );
+};
+
+const BikeRider: React.FC<{ pose: LabPose }> = ({ pose }) => {
+  return (
+    <group
+      position={[pose.x, pose.y, pose.z]}
+      rotation={[pose.pitch, pose.yaw, pose.roll]}
+    >
+      {/* Front & Rear Downhill MTB Wheels with Spinning Cross-Spokes */}
+      {[-0.6, 0.6].map((zOff, idx) => (
+        <group
+          key={idx}
+          position={[0, 0.34, zOff]}
+          rotation={[pose.wheelSpin, 0, 0]}
+        >
+          {/* Thick Knobby Tire */}
+          <mesh rotation={[0, Math.PI / 2, 0]}>
+            <torusGeometry args={[0.29, 0.056, 10, 20]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.9} />
+          </mesh>
+          {/* Alloy Rim */}
+          <mesh rotation={[0, Math.PI / 2, 0]}>
+            <torusGeometry args={[0.24, 0.018, 8, 18]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.75} roughness={0.28} />
+          </mesh>
+          {/* Glowing Anodized Orange Hub */}
+          <mesh rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.045, 0.045, 0.11, 10]} />
+            <meshStandardMaterial color="#f97316" metalness={0.5} roughness={0.3} />
+          </mesh>
+          {/* Cross-Spokes (visibly rotate with wheelSpin!) */}
+          <mesh>
+            <boxGeometry args={[0.014, 0.48, 0.02]} />
+            <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.3} />
+          </mesh>
+          <mesh rotation={[Math.PI / 2, 0, 0]}>
+            <boxGeometry args={[0.014, 0.48, 0.02]} />
+            <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.3} />
+          </mesh>
+          <mesh rotation={[Math.PI / 4, 0, 0]}>
+            <boxGeometry args={[0.012, 0.48, 0.018]} />
+            <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.3} />
+          </mesh>
+          <mesh rotation={[-Math.PI / 4, 0, 0]}>
+            <boxGeometry args={[0.012, 0.48, 0.018]} />
+            <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.3} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Downhill MTB Frame: Top Tube, Down Tube, Seat Tube & Rear Triangle */}
+      {/* Down tube */}
+      <mesh position={[0, 0.56, -0.22]} rotation={[0.78, 0, 0]}>
+        <cylinderGeometry args={[0.032, 0.036, 0.72, 10]} />
+        <meshStandardMaterial color="#ea580c" metalness={0.35} roughness={0.35} />
+      </mesh>
+      {/* Top tube */}
+      <mesh position={[0, 0.78, -0.04]} rotation={[1.38, 0, 0]}>
+        <cylinderGeometry args={[0.026, 0.028, 0.66, 10]} />
+        <meshStandardMaterial color="#f97316" metalness={0.35} roughness={0.35} />
+      </mesh>
+      {/* Seat tube */}
+      <mesh position={[0, 0.62, 0.16]} rotation={[-0.28, 0, 0]}>
+        <cylinderGeometry args={[0.025, 0.028, 0.54, 10]} />
+        <meshStandardMaterial color="#ea580c" metalness={0.35} roughness={0.35} />
+      </mesh>
+      {/* Rear chainstays & seatstays */}
+      {[-0.06, 0.06].map((xOff, i) => (
+        <group key={i}>
+          <mesh position={[xOff, 0.37, 0.34]} rotation={[1.52, 0, 0]}>
+            <cylinderGeometry args={[0.016, 0.016, 0.54, 8]} />
+            <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.35} />
+          </mesh>
+          <mesh position={[xOff, 0.54, 0.4]} rotation={[-0.75, 0, 0]}>
+            <cylinderGeometry args={[0.015, 0.015, 0.56, 8]} />
+            <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.35} />
+          </mesh>
+        </group>
+      ))}
+      {/* Rear Coil Shock */}
+      <mesh position={[0, 0.58, 0.02]} rotation={[0.6, 0, 0]}>
+        <cylinderGeometry args={[0.032, 0.032, 0.28, 10]} />
+        <meshStandardMaterial color="#facc15" metalness={0.45} roughness={0.3} />
+      </mesh>
+
+      {/* Dual-Crown Downhill Suspension Fork */}
+      {[-0.075, 0.075].map((xOff, i) => (
+        <mesh key={i} position={[xOff, 0.64, -0.47]} rotation={[-0.44, 0, 0]}>
+          <cylinderGeometry args={[0.022, 0.02, 0.78, 10]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.65} roughness={0.3} />
+        </mesh>
+      ))}
+
+      {/* Wide Riser Handlebars + Grips */}
+      <mesh position={[0, 0.96, -0.34]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.018, 0.018, 0.78, 10]} />
+        <meshStandardMaterial color="#e2e8f0" metalness={0.75} roughness={0.25} />
+      </mesh>
+      {[-0.34, 0.34].map((xOff, i) => (
+        <mesh key={i} position={[xOff, 0.96, -0.34]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.024, 0.024, 0.14, 10]} />
+          <meshStandardMaterial color="#f97316" roughness={0.75} />
+        </mesh>
+      ))}
+
+      {/* Saddle */}
+      <mesh position={[0, 0.87, 0.24]}>
+        <boxGeometry args={[0.13, 0.05, 0.26]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.75} />
+      </mesh>
+
+      {/* Downhill Rider in Attack Stance */}
+      {/* Legs standing on pedals */}
+      <mesh position={[-0.12, 0.68, 0.08]} rotation={[0.35, 0, 0]}>
+        <capsuleGeometry args={[0.068, 0.42, 6, 10]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.75} />
+      </mesh>
+      <mesh position={[0.12, 0.68, 0.02]} rotation={[0.25, 0, 0]}>
+        <capsuleGeometry args={[0.068, 0.42, 6, 10]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.75} />
+      </mesh>
+
+      {/* Freeride Jersey Torso leaning forward into the drop */}
+      <mesh position={[0, 1.12, -0.02]} rotation={[0.42, 0, 0]} castShadow>
+        <capsuleGeometry args={[0.165, 0.38, 8, 12]} />
+        <meshStandardMaterial color="#f97316" roughness={0.5} />
+      </mesh>
+      {/* Jersey chest racing stripe */}
+      <mesh position={[0, 1.15, -0.15]} rotation={[0.42, 0, 0]}>
+        <boxGeometry args={[0.22, 0.12, 0.06]} />
+        <meshStandardMaterial color="#fef08a" roughness={0.4} />
+      </mesh>
+
+      {/* Arms gripping handlebars */}
+      {[-0.24, 0.24].map((xOff, i) => (
+        <mesh
+          key={i}
+          position={[xOff, 1.07, -0.19]}
+          rotation={[0.98, 0, xOff < 0 ? -0.22 : 0.22]}
+        >
+          <capsuleGeometry args={[0.048, 0.36, 6, 10]} />
+          <meshStandardMaterial color="#fb923c" roughness={0.55} />
+        </mesh>
+      ))}
+
+      {/* Full-Face Red Bull Rampage Helmet + Visor + Goggles */}
+      <group position={[0, 1.48, -0.16]}>
+        <mesh>
+          <sphereGeometry args={[0.16, 16, 16]} />
+          <meshStandardMaterial color="#dc2626" roughness={0.28} metalness={0.2} />
+        </mesh>
+        {/* Helmet peak visor */}
+        <mesh position={[0, 0.09, -0.16]} rotation={[0.28, 0, 0]}>
+          <boxGeometry args={[0.2, 0.025, 0.15]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.4} />
+        </mesh>
+        {/* Chin guard */}
+        <mesh position={[0, -0.08, -0.11]}>
+          <boxGeometry args={[0.19, 0.09, 0.12]} />
+          <meshStandardMaterial color="#991b1b" roughness={0.35} />
+        </mesh>
+        {/* Mirror Goggles */}
+        <mesh position={[0, 0.01, -0.14]}>
+          <boxGeometry args={[0.21, 0.075, 0.05]} />
+          <meshStandardMaterial
+            color="#38bdf8"
+            emissive="#0ea5e9"
+            emissiveIntensity={0.4}
+            metalness={0.65}
+            roughness={0.2}
+          />
+        </mesh>
+      </group>
     </group>
   );
 };
@@ -1227,6 +1444,226 @@ const SurfBuoyancyArena: React.FC = () => {
   );
 };
 
+const BikeCanyonDropStage: React.FC = () => {
+  // 35° steep red-clay catch-slope geometry: rises at z = -10 to y = BIKE_CATCH_LIP_Y (~5.60 m)
+  // and slopes down at 35° to y = 0 at z = -18.0 m!
+  const catchSlopeGeo = useMemo(() => {
+    const shape = new THREE.Shape();
+    // Shape X maps to world +Z after rotateY(-Math.PI/2)
+    shape.moveTo(-18.0, 0);
+    shape.lineTo(-10.0, 0);
+    shape.lineTo(-10.0, BIKE_CATCH_LIP_Y);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: 7.4,
+      bevelEnabled: false
+    });
+    geo.translate(0, 0, -3.7);
+    geo.rotateY(-Math.PI / 2);
+    return geo;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      catchSlopeGeo.dispose();
+    };
+  }, [catchSlopeGeo]);
+
+  // Sweet-spot highlight overlay along the upper 4.6 m of the 35° catch-slope
+  const sweetRunZ = 4.6;
+  const sweetLen = sweetRunZ / COS35;
+  const sweetMidZ = -10.0 - sweetRunZ * 0.5;
+  const sweetMidY = BIKE_CATCH_LIP_Y - sweetRunZ * 0.5 * TAN35;
+
+  return (
+    <group name="bike-canyon-drop-stage">
+      {/* Expansive Utah Red-Rock Desert Floor (y = 0) */}
+      <mesh position={[0, -0.2, -6.0]} receiveShadow>
+        <boxGeometry args={[95, 0.4, 95]} />
+        <meshStandardMaterial color="#c96f44" roughness={0.92} />
+      </mesh>
+
+      {/* Layered Terracotta Red-Rock Mesa Cliff (z = +0.4 .. +12.4, top y = BIKE_CLIFF_Y) */}
+      <group name="red-rock-mesa-cliff">
+        {/* Base sandstone layer */}
+        <mesh position={[0, BIKE_CLIFF_Y * 0.25, 6.4]} receiveShadow>
+          <boxGeometry args={[12.8, BIKE_CLIFF_Y * 0.5, 12.0]} />
+          <meshStandardMaterial color="#9e3e22" roughness={0.92} />
+        </mesh>
+        {/* Mid terracotta strata */}
+        <mesh position={[0, BIKE_CLIFF_Y * 0.65, 6.5]} receiveShadow>
+          <boxGeometry args={[11.8, BIKE_CLIFF_Y * 0.3, 11.6]} />
+          <meshStandardMaterial color="#c2512c" roughness={0.88} />
+        </mesh>
+        {/* Upper sandstone caprock */}
+        <mesh position={[0, BIKE_CLIFF_Y * 0.89, 6.6]} receiveShadow>
+          <boxGeometry args={[11.0, BIKE_CLIFF_Y * 0.22, 11.2]} />
+          <meshStandardMaterial color="#d46a3e" roughness={0.85} />
+        </mesh>
+      </group>
+
+      {/* Sturdy Timber Wooden Rampage Sender Deck overhanging cliff lip (y = BIKE_CLIFF_Y, z = 0..+6.2) */}
+      <group name="wooden-rampage-deck">
+        {/* Main cedar plank deck */}
+        <mesh position={[0, BIKE_CLIFF_Y - 0.14, 3.1]} receiveShadow>
+          <boxGeometry args={[4.6, 0.28, 6.2]} />
+          <meshStandardMaterial color="#92542b" roughness={0.82} />
+        </mesh>
+        {/* Individual deck plank accents */}
+        {[0.5, 1.3, 2.1, 2.9, 3.7, 4.5, 5.3].map((zPlank) => (
+          <mesh key={zPlank} position={[0, BIKE_CLIFF_Y - 0.005, zPlank]}>
+            <boxGeometry args={[4.55, 0.025, 0.1]} />
+            <meshStandardMaterial color="#6b3a1c" roughness={0.9} />
+          </mesh>
+        ))}
+        {/* Side timber edge curbs */}
+        {[-2.22, 2.22].map((xCurb, i) => (
+          <mesh key={i} position={[xCurb, BIKE_CLIFF_Y + 0.09, 3.1]}>
+            <boxGeometry args={[0.16, 0.18, 6.2]} />
+            <meshStandardMaterial color="#78350f" roughness={0.85} />
+          </mesh>
+        ))}
+        {/* Diagonal overhanging timber support struts anchored into cliff wall */}
+        {[-1.7, 0, 1.7].map((xPost, i) => (
+          <group key={i}>
+            <mesh
+              position={[xPost, BIKE_CLIFF_Y - 1.35, 0.7]}
+              rotation={[-0.52, 0, 0]}
+            >
+              <boxGeometry args={[0.24, 2.9, 0.24]} />
+              <meshStandardMaterial color="#78350f" roughness={0.88} />
+            </mesh>
+            <mesh position={[xPost, BIKE_CLIFF_Y - 0.35, 0.2]}>
+              <boxGeometry args={[0.26, 0.26, 1.6]} />
+              <meshStandardMaterial color="#713f12" roughness={0.88} />
+            </mesh>
+          </group>
+        ))}
+        {/* Glowing Amber Lip Marker at exact z = 0 takeoff edge */}
+        <mesh position={[0, BIKE_CLIFF_Y + 0.02, 0.04]}>
+          <boxGeometry args={[4.64, 0.06, 0.14]} />
+          <meshStandardMaterial
+            color="#facc15"
+            emissive="#f59e0b"
+            emissiveIntensity={0.85}
+            roughness={0.3}
+          />
+        </mesh>
+      </group>
+
+      {/* Open 10.0 m Red-Rock Canyon Gap (z = 0..-10) with Desert Boulders */}
+      {[
+        { pos: [-2.6, 0.55, -2.8] as [number, number, number], s: [1.5, 1.1, 1.3] as [number, number, number] },
+        { pos: [2.9, 0.7, -5.2] as [number, number, number], s: [1.9, 1.4, 1.6] as [number, number, number] },
+        { pos: [-1.2, 0.45, -7.1] as [number, number, number], s: [1.3, 0.9, 1.2] as [number, number, number] },
+        { pos: [1.8, 0.5, -8.5] as [number, number, number], s: [1.4, 1.0, 1.1] as [number, number, number] }
+      ].map((b, idx) => (
+        <mesh key={idx} position={b.pos} rotation={[0.2 * idx, 0.6 * idx, 0.15]}>
+          <dodecahedronGeometry args={[0.85, 0]} />
+          <meshStandardMaterial color="#a84626" roughness={0.95} />
+        </mesh>
+      ))}
+
+      {/* Steep 35° Red-Clay Catch-Slope Landing Ramp (z = -10..-18, lip y = BIKE_CATCH_LIP_Y) */}
+      <mesh geometry={catchSlopeGeo} receiveShadow>
+        <meshStandardMaterial color="#b94b2b" roughness={0.86} />
+      </mesh>
+
+      {/* Canyon Escarpment Red-Rock Buttress flanking the catch-slope lip */}
+      {[-4.3, 4.3].map((xWall, i) => (
+        <mesh key={i} position={[xWall, BIKE_CATCH_LIP_Y * 0.46, -12.6]}>
+          <boxGeometry args={[1.4, BIKE_CATCH_LIP_Y * 0.92, 5.6]} />
+          <meshStandardMaterial color="#9c3c20" roughness={0.92} />
+        </mesh>
+      ))}
+
+      {/* Bright Green Sweet-Spot Target Zone Flush on the 35° Catch-Slope */}
+      <mesh
+        position={[0, sweetMidY + 0.04, sweetMidZ]}
+        rotation={[-Math.PI / 2 - DEG35, 0, 0]}
+      >
+        <planeGeometry args={[6.2, sweetLen]} />
+        <meshStandardMaterial
+          color="#10b981"
+          emissive="#10b981"
+          emissiveIntensity={0.62}
+          transparent
+          opacity={0.78}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+
+      {/* Glowing Green 10.0 m Lip Clearance Threshold Bar */}
+      <mesh position={[0, BIKE_CATCH_LIP_Y + 0.04, -10.02]}>
+        <boxGeometry args={[7.4, 0.09, 0.16]} />
+        <meshStandardMaterial
+          color="#22c55e"
+          emissive="#22c55e"
+          emissiveIntensity={1.05}
+        />
+      </mesh>
+
+      {/* Twin Green Sweet-Spot Rampage Target Flags */}
+      {[-3.45, 3.45].map((xFlag, i) => (
+        <group key={i} position={[xFlag, BIKE_CATCH_LIP_Y, -10.1]}>
+          <mesh position={[0, 1.35, 0]}>
+            <cylinderGeometry args={[0.045, 0.045, 2.7, 8]} />
+            <meshStandardMaterial color="#0f172a" />
+          </mesh>
+          <mesh position={[xFlag < 0 ? 0.42 : -0.42, 2.35, 0]}>
+            <boxGeometry args={[0.82, 0.46, 0.05]} />
+            <meshStandardMaterial
+              color="#22c55e"
+              emissive="#10b981"
+              emissiveIntensity={0.7}
+            />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Measurement Guide Bars: 8.0 m DROP (amber) & 10.0 m CANYON GAP (sky blue) */}
+      <group position={[-4.4, 0, 0]}>
+        {/* Vertical 8.0 m Drop Bar (from catch lip y=5.60 to cliff deck y=13.60) */}
+        <mesh position={[0, BIKE_CATCH_LIP_Y + 4.0, 0]}>
+          <cylinderGeometry args={[0.055, 0.055, 8.0, 10]} />
+          <meshStandardMaterial
+            color="#f59e0b"
+            emissive="#f59e0b"
+            emissiveIntensity={0.85}
+          />
+        </mesh>
+        {/* Horizontal 10.0 m Canyon Gap Bar (at catch lip height y=5.60, z = 0..-10) */}
+        <mesh position={[0, BIKE_CATCH_LIP_Y, -5.0]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.055, 0.055, 10.0, 10]} />
+          <meshStandardMaterial
+            color="#38bdf8"
+            emissive="#0ea5e9"
+            emissiveIntensity={0.9}
+          />
+        </mesh>
+      </group>
+
+      {/* Background Utah Red-Rock Buttes for Epic Desert Scale */}
+      <mesh position={[-22, 6.5, -18]}>
+        <boxGeometry args={[12, 13, 14]} />
+        <meshStandardMaterial color="#b85332" roughness={0.94} />
+      </mesh>
+      <mesh position={[-22, 14.5, -18]}>
+        <boxGeometry args={[8.5, 3.2, 9.5]} />
+        <meshStandardMaterial color="#d4724a" roughness={0.9} />
+      </mesh>
+      <mesh position={[24, 5.5, -14]}>
+        <boxGeometry args={[14, 11, 16]} />
+        <meshStandardMaterial color="#a94729" roughness={0.94} />
+      </mesh>
+      <mesh position={[24, 12.2, -14]}>
+        <boxGeometry args={[9.5, 2.8, 10.5]} />
+        <meshStandardMaterial color="#cc643b" roughness={0.9} />
+      </mesh>
+    </group>
+  );
+};
+
 // ============================================================================
 // Core 120 Hz Physics Simulation + R3F Scene Content
 // ============================================================================
@@ -1241,6 +1678,7 @@ interface SimRuntime {
   apexY: number;
   lipSpeedMs: number;
   landingZ: number;
+  dropCrossZ: number | null;
   wavePhase: number;
   predictedPoints: Vec3[];
   actualTrail: Vec3[];
@@ -1288,6 +1726,7 @@ const LabSceneContent: React.FC = () => {
     apexY: 0,
     lipSpeedMs: 0,
     landingZ: 0,
+    dropCrossZ: null,
     wavePhase: 0,
     predictedPoints: [],
     actualTrail: [],
@@ -1373,6 +1812,7 @@ const LabSceneContent: React.FC = () => {
       sim.apexY = 0;
       sim.lipSpeedMs = 0;
       sim.landingZ = 0;
+      sim.dropCrossZ = null;
       sim.predictedPoints = [];
       sim.actualTrail = [];
       sim.trailAccum = 0;
@@ -1382,8 +1822,9 @@ const LabSceneContent: React.FC = () => {
 
       sim.body.massKg = massKg;
       sim.body.airDensity = planet.rhoKgM3;
+      const activeSport = CHALLENGES[nextCfg.challengeId].sport;
       sim.body.dragAreaCdA =
-        CHALLENGES[nextCfg.challengeId].sport === "snow" ? 0.42 : 0.35;
+        activeSport === "bike" ? 0.55 : activeSport === "snow" ? 0.42 : 0.35;
       sim.body.vx = 0;
       sim.body.vy = 0;
       sim.body.vz = 0;
@@ -1519,6 +1960,19 @@ const LabSceneContent: React.FC = () => {
             { label: "Support %", value: `${buoy.supportPercent.toFixed(1)}%` },
             { label: "Buoyancy F_B", value: `${buoy.buoyantForceN.toFixed(1)} N` },
             { label: "Weight F_g", value: `${buoy.weightN.toFixed(1)} N` }
+          ];
+          break;
+        }
+
+        case "bike-canyon-drop": {
+          startY = BIKE_CLIFF_Y;
+          startZ = 4.2;
+          refY = BIKE_CATCH_LIP_Y;
+          computeInclinedPlaneForces(massKg, g, { x: 0, y: 1, z: 0 }, 0, 0, 0, reg);
+          sim.liveMetrics = [
+            { label: "Drop Δy", value: "8.0 m" },
+            { label: "Canyon Gap", value: "10.0 m" },
+            { label: "Catch Slope", value: "35°" }
           ];
           break;
         }
@@ -1670,6 +2124,25 @@ const LabSceneContent: React.FC = () => {
           sim.body.vz = 0;
           break;
         }
+
+        case "bike-canyon-drop": {
+          sim.phase = "approach";
+          sim.body.vz = -val;
+          const pred = predictTrajectory(
+            { x: 0, y: BIKE_CLIFF_Y, z: 0 },
+            { x: 0, y: 0, z: -val },
+            g,
+            {
+              surfaceHeightFn: (_x, z) => canyonSurfaceY(z),
+              massKg: 88,
+              dragAreaCdA: 0.55,
+              airDensity: planet.rhoKgM3,
+              dragEnabled
+            }
+          );
+          sim.predictedPoints = pred.points;
+          break;
+        }
       }
 
       pushTelemetryToReact(true);
@@ -1803,8 +2276,9 @@ const LabSceneContent: React.FC = () => {
 
               const distM = -sim.landingZ;
               const cleared = distM >= 4.2;
-              const evaluation = CHALLENGES["skate-10-stair-gap"].evaluateAnswer(
-                currentCfg.userValue
+              const evaluation = CHALLENGES["skate-10-stair-gap"].evaluateForTier(
+                currentCfg.userValue,
+                currentCfg.learningTier
               );
               const clippedStep = Math.min(10, Math.max(1, Math.ceil(distM / 0.42)));
 
@@ -1920,14 +2394,23 @@ const LabSceneContent: React.FC = () => {
               sim.pose.pitch = 0;
 
               const sol = solvePlanetOllie(currentCfg.planetId, massKg, 0.54);
+              const tierSpec =
+                CHALLENGES["skate-planet-ollie"].guidedByTier[
+                  currentCfg.learningTier
+                ];
               const evaluation =
                 currentCfg.planetId === "earth"
-                  ? CHALLENGES["skate-planet-ollie"].evaluateAnswer(J)
+                  ? CHALLENGES["skate-planet-ollie"].evaluateForTier(
+                      J,
+                      currentCfg.learningTier
+                    )
                   : buildDynamicEvaluation(
                       J,
                       sol.requiredImpulseNs,
-                      Math.max(4.0, sol.requiredImpulseNs * 0.04),
-                      "N·s"
+                      Math.max(4.0, sol.requiredImpulseNs * 0.04) *
+                        tierSpec.toleranceMult,
+                      "N·s",
+                      tierSpec
                     );
               const clearedRail = sim.apexY >= 0.535;
               const earthCompareH = computeOllieHeight(195.3 / massKg, g);
@@ -2018,8 +2501,9 @@ const LabSceneContent: React.FC = () => {
               sim.pose.pitch = 0;
 
               const rangeM = -sim.landingZ;
-              const evaluation = CHALLENGES["snow-park-sweet-spot"].evaluateAnswer(
-                v0
+              const evaluation = CHALLENGES["snow-park-sweet-spot"].evaluateForTier(
+                v0,
+                currentCfg.learningTier
               );
               const diff = rangeM - 18.0;
               sim.outcome = {
@@ -2107,8 +2591,9 @@ const LabSceneContent: React.FC = () => {
               sim.phaseTimer = 0;
               sim.pose.pitch = 0;
 
-              const evaluation = CHALLENGES["snow-energy-drop"].evaluateAnswer(
-                currentCfg.userValue
+              const evaluation = CHALLENGES["snow-energy-drop"].evaluateForTier(
+                currentCfg.userValue,
+                currentCfg.learningTier
               );
               const diffV = sim.lipSpeedMs - 14.0;
               sim.outcome = {
@@ -2250,7 +2735,10 @@ const LabSceneContent: React.FC = () => {
 
           if (sim.phaseTimer >= duration) {
             sim.status = "finished";
-            const evaluation = CHALLENGES["surf-hollow-barrel"].evaluateAnswer(T);
+            const evaluation = CHALLENGES["surf-hollow-barrel"].evaluateForTier(
+              T,
+              currentCfg.learningTier
+            );
             sim.outcome = {
               challengeId: "surf-hollow-barrel",
               evaluation,
@@ -2352,8 +2840,9 @@ const LabSceneContent: React.FC = () => {
 
           if (sim.phaseTimer >= 2.2) {
             sim.status = "finished";
-            const evaluation = CHALLENGES["surf-buoyancy-catch"].evaluateAnswer(
-              volumeL
+            const evaluation = CHALLENGES["surf-buoyancy-catch"].evaluateForTier(
+              volumeL,
+              currentCfg.learningTier
             );
             sim.outcome = {
               challengeId: "surf-buoyancy-catch",
@@ -2369,6 +2858,176 @@ const LabSceneContent: React.FC = () => {
               metricValue: `${buoy.supportPercent.toFixed(1)}%`
             };
           }
+        }
+
+        // ------------------------------------------------------------------
+        // 7. BIKE LAB: RAMPAGE CANYON DROP
+        // ------------------------------------------------------------------
+        else if (currentCfg.challengeId === "bike-canyon-drop") {
+          const v0 = currentCfg.userValue;
+          if (sim.phase === "approach") {
+            computeInclinedPlaneForces(
+              massKg,
+              g,
+              { x: 0, y: 1, z: 0 },
+              0,
+              -v0,
+              0,
+              reg
+            );
+            sim.body.z -= v0 * dt;
+            sim.body.y = BIKE_CLIFF_Y;
+            sim.body.vz = -v0;
+            sim.body.vy = 0;
+            sim.pose.wheelSpin -= v0 * dt * 3.1;
+            sim.pose.pitch = 0;
+            if (sim.body.z <= 0) {
+              sim.body.z = 0;
+              sim.phase = "airborne";
+              sim.pose.airborne = true;
+            }
+          } else if (sim.phase === "airborne") {
+            const prevY = sim.body.y;
+            const prevZ = sim.body.z;
+            stepBallisticBody(sim.body, dt, g, reg, dragEnabled, workOut);
+            if (workOut.dragWorkJ !== 0) {
+              energy.recordWork("drag", workOut.dragWorkJ, 0, 0, 1, 0, 0);
+            }
+
+            // Record exact horizontal clearance when dropping through Δy = 8.0 m (y = BIKE_CATCH_LIP_Y)
+            if (
+              sim.dropCrossZ === null &&
+              prevY >= BIKE_CATCH_LIP_Y &&
+              sim.body.y <= BIKE_CATCH_LIP_Y
+            ) {
+              const frac =
+                prevY > sim.body.y
+                  ? (prevY - BIKE_CATCH_LIP_Y) / (prevY - sim.body.y)
+                  : 1;
+              sim.dropCrossZ = lerp(prevZ, sim.body.z, clamp(frac, 0, 1));
+            }
+
+            sim.pose.wheelSpin -= Math.max(1.5, -sim.body.vz) * dt * 2.4;
+            sim.pose.pitch = clamp(
+              Math.atan2(sim.body.vy, Math.max(1.8, -sim.body.vz)) * 0.72,
+              -0.75,
+              0.22
+            );
+
+            // Detect canyon escarpment wall impact if coming up short right below the lip
+            const hitWall =
+              prevZ > -10.0 &&
+              sim.body.z <= -9.9 &&
+              sim.body.y < BIKE_CATCH_LIP_Y - 0.15;
+            const groundY = canyonSurfaceY(sim.body.z);
+
+            if (hitWall || sim.body.y <= groundY) {
+              if (hitWall) {
+                sim.body.z = -9.9;
+                sim.body.vz = 0;
+              } else {
+                sim.body.y = groundY;
+              }
+              sim.landingZ = sim.body.z;
+              sim.phase = "landed";
+              sim.phaseTimer = 0;
+              sim.pose.airborne = false;
+
+              const distAtDropM =
+                sim.dropCrossZ !== null ? -sim.dropCrossZ : -sim.landingZ;
+              const landedOnSlope =
+                !hitWall && sim.landingZ <= -9.95 && sim.landingZ >= -18.2;
+              const impactSpeedMs = Math.hypot(sim.body.vy, sim.body.vz);
+
+              const evaluation = CHALLENGES["bike-canyon-drop"].evaluateForTier(
+                v0,
+                currentCfg.learningTier
+              );
+
+              if (landedOnSlope) {
+                // Project velocity smoothly along the 35° catch-slope tangent!
+                const tangentSpeed = Math.max(
+                  2.5,
+                  -sim.body.vz * COS35 - sim.body.vy * SIN35
+                );
+                sim.body.vz = -tangentSpeed * COS35;
+                sim.body.vy = -tangentSpeed * SIN35;
+                sim.pose.pitch = -DEG35;
+              } else {
+                sim.body.vy = 0;
+                sim.pose.pitch = 0;
+              }
+
+              sim.outcome = {
+                challengeId: "bike-canyon-drop",
+                evaluation,
+                headline: evaluation.passed
+                  ? `Stomped the 35° Catch-Slope! Cleared ${distAtDropM.toFixed(2)} m at ${impactSpeedMs.toFixed(1)} m/s!`
+                  : distAtDropM < 10.0 || evaluation.direction === "too_low"
+                    ? `Short of the 10.0 m Canyon Lip (${distAtDropM.toFixed(2)} m — short by ${Math.max(0, 10.0 - distAtDropM).toFixed(2)} m)`
+                    : `Overshot the Sweet Spot (${distAtDropM.toFixed(2)} m — past the 35° catch-slope!)`,
+                detail: evaluation.feedback,
+                metricLabel: "Canyon Clearance",
+                metricValue: `${distAtDropM.toFixed(2)} m`
+              };
+            }
+          } else if (sim.phase === "landed") {
+            const onSlope = sim.body.z <= -9.95 && sim.body.z >= -18.0;
+            const pastSlope = sim.body.z < -18.0;
+            if (onSlope) {
+              const slopeNormal = { x: 0, y: COS35, z: -SIN35 };
+              const plane = computeInclinedPlaneForces(
+                massKg,
+                g,
+                slopeNormal,
+                0,
+                sim.body.vz,
+                0.28,
+                reg
+              );
+              sim.body.vz += plane.az * dt;
+              sim.body.vy += plane.ay * dt;
+              sim.body.z += sim.body.vz * dt;
+              sim.body.y = canyonSurfaceY(sim.body.z);
+              sim.pose.pitch = -DEG35;
+              sim.pose.wheelSpin += sim.body.vz * dt * 3.1;
+            } else {
+              const mu = pastSlope ? 0.35 : 0.85;
+              const plane = computeInclinedPlaneForces(
+                massKg,
+                g,
+                { x: 0, y: 1, z: 0 },
+                0,
+                sim.body.vz,
+                mu,
+                reg
+              );
+              sim.body.vz += plane.az * dt;
+              if (sim.body.vz > -0.15) sim.body.vz = 0;
+              sim.body.z += sim.body.vz * dt;
+              sim.body.y = Math.max(0, canyonSurfaceY(sim.body.z));
+              sim.pose.pitch = 0;
+              sim.pose.wheelSpin += sim.body.vz * dt * 3.1;
+              if (!pastSlope) {
+                sim.pose.roll = Math.sin(sim.phaseTimer * 18) * 0.32;
+              }
+            }
+            if (sim.phaseTimer >= (onSlope || pastSlope ? 0.85 : 0.65)) {
+              sim.status = "finished";
+            }
+          }
+
+          sim.liveMetrics = [
+            {
+              label: "Canyon Dist",
+              value: `${Math.max(0, -sim.body.z).toFixed(2)} m`
+            },
+            { label: "Clear Target", value: "10.0 m" },
+            {
+              label: "Vert Speed",
+              value: `${Math.abs(sim.body.vy).toFixed(1)} m/s`
+            }
+          ];
         }
 
         // Sync pose from ballistic body
@@ -2494,6 +3153,7 @@ const LabSceneContent: React.FC = () => {
         />
       )}
       {cfg.challengeId === "surf-buoyancy-catch" && <SurfBuoyancyArena />}
+      {cfg.challengeId === "bike-canyon-drop" && <BikeCanyonDropStage />}
 
       {/* Articulated Sport Rider */}
       {sport === "skate" && <SkaterRider pose={renderFrame.pose} />}
@@ -2505,6 +3165,7 @@ const LabSceneContent: React.FC = () => {
           paddling={cfg.challengeId === "surf-buoyancy-catch"}
         />
       )}
+      {sport === "bike" && <BikeRider pose={renderFrame.pose} />}
 
       {/* Live 3D Force Vector Overlay + Predicted vs. Actual Trajectory */}
       <ForceVectorOverlay
@@ -2520,7 +3181,8 @@ const LabSceneContent: React.FC = () => {
           cfg.challengeId === "skate-10-stair-gap" ||
           cfg.challengeId === "skate-planet-ollie" ||
           cfg.challengeId === "snow-park-sweet-spot" ||
-          cfg.challengeId === "snow-energy-drop"
+          cfg.challengeId === "snow-energy-drop" ||
+          cfg.challengeId === "bike-canyon-drop"
         }
       />
     </>
@@ -2557,7 +3219,7 @@ class WebGPUErrorBoundary extends Component<
             <h3>WebGPU Viewport Notice</h3>
             <p>{this.state.message}</p>
             <p className="fallback-sub">
-              Adventure Lab uses WebGPU via <code>@threegpu/fiber</code>. Please
+              Gravity Lab uses WebGPU via <code>@threegpu/fiber</code>. Please
               open in Chrome, Edge, or Safari with WebGPU enabled.
             </p>
           </div>
@@ -2593,6 +3255,7 @@ const StaticWebGPUCanvas = React.memo(function StaticWebGPUCanvas() {
 
 export const LabScene: React.FC<LabSceneProps> = ({
   challengeId,
+  learningTier,
   userValue,
   planetId,
   fidelity,
@@ -2615,6 +3278,7 @@ export const LabScene: React.FC<LabSceneProps> = ({
   useEffect(() => {
     labStore.update({
       challengeId,
+      learningTier,
       userValue,
       planetId,
       fidelity,
@@ -2628,6 +3292,7 @@ export const LabScene: React.FC<LabSceneProps> = ({
     });
   }, [
     challengeId,
+    learningTier,
     userValue,
     planetId,
     fidelity,

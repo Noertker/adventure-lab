@@ -364,6 +364,13 @@ body,
   box-shadow: 0 3px 10px rgba(6, 182, 212, 0.35);
 }
 
+.challenge-tab.active.sport-bike {
+  background: linear-gradient(135deg, #c2410c, #f97316);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(249, 115, 22, 0.38);
+}
+
 .challenge-tab-stars {
   color: #fde047;
   font-size: 11px;
@@ -504,6 +511,7 @@ body,
 
 .mission-panel {
   left: 14px;
+  width: 378px;
 }
 
 .fbd-panel {
@@ -544,6 +552,477 @@ body,
 
 .sport-badge.sport-surf {
   background: linear-gradient(135deg, #06b6d4, #0284c7);
+}
+
+.sport-badge.sport-bike {
+  background: linear-gradient(135deg, #dc2626, #f97316);
+}
+
+.mission-badge-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.streak-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(249, 115, 22, 0.22);
+  border: 1px solid rgba(251, 146, 60, 0.55);
+  color: #fed7aa;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* 4-Tier Live Switcher inside SolveThenSendPanel */
+.tier-switcher {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.tier-switch-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 5px 3px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tier-switch-btn:hover {
+  color: #f8fafc;
+  background: rgba(30, 41, 59, 0.65);
+}
+
+.tier-switch-btn.active {
+  background: linear-gradient(135deg, #0ea5e9, #10b981);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(14, 165, 233, 0.35);
+}
+
+.tier-switch-emoji {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.tier-switch-label {
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* 15-Second Physics Hook Card */
+.concept-hook-card {
+  background: linear-gradient(
+    135deg,
+    rgba(14, 165, 233, 0.2),
+    rgba(16, 185, 129, 0.16)
+  );
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.concept-hook-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.concept-hook-badge {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+}
+
+.concept-hook-tier {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #a7f3d0;
+}
+
+.concept-hook-text {
+  margin: 0;
+  font-size: 12.2px;
+  font-weight: 600;
+  line-height: 1.44;
+  color: #f8fafc;
+}
+
+/* 3-Step Guided Solver Accordion / Stepper */
+.guided-stepper {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guided-step-card {
+  background: rgba(30, 41, 59, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 12px;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.guided-step-card.open {
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.guided-step-card.completed {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+.guided-step-card.ready-highlight {
+  border-color: rgba(56, 189, 248, 0.72);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.22);
+}
+
+.guided-step-header {
+  width: 100%;
+  border: none;
+  background: rgba(15, 23, 42, 0.48);
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.guided-step-header:hover {
+  background: rgba(15, 23, 42, 0.75);
+}
+
+.step-num-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: #0ea5e9;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.guided-step-card.completed .step-num-badge {
+  background: #10b981;
+}
+
+.step3-badge {
+  background: linear-gradient(135deg, #f97316, #ef4444);
+}
+
+.step-title-text {
+  flex: 1;
+  font-size: 12.2px;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.25;
+}
+
+.step-status-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.step-status-pill.start {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+
+.step-status-pill.done {
+  background: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+}
+
+.step-status-pill.nudged {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fde68a;
+}
+
+.step-status-pill.ready {
+  background: rgba(16, 185, 129, 0.26);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.5);
+}
+
+.step-status-pill.neutral {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+
+.guided-step-body {
+  padding: 10px 11px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.step-instruction {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+/* Interactive Quick-Check Concept Question */
+.quick-check-box {
+  background: rgba(2, 6, 23, 0.52);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quick-check-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.38;
+  color: #f8fafc;
+}
+
+.quick-check-tag {
+  align-self: flex-start;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(250, 204, 21, 0.2);
+  color: #fde047;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.quick-check-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.quick-choice-btn {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.78);
+  color: #e2e8f0;
+  font-size: 11.6px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.quick-choice-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.18);
+  color: #ffffff;
+}
+
+.quick-choice-btn.correct {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.24);
+  color: #ecfdf5;
+}
+
+.quick-choice-btn.wrong {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fef3c7;
+}
+
+.choice-letter {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  background: rgba(15, 23, 42, 0.68);
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.quick-choice-btn.correct .choice-letter {
+  background: #10b981;
+  color: #022c22;
+}
+
+.quick-choice-btn.wrong .choice-letter {
+  background: #f59e0b;
+  color: #0f172a;
+}
+
+.quick-check-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  font-size: 11.6px;
+  line-height: 1.4;
+}
+
+.quick-check-feedback.is-correct {
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  color: #d1fae5;
+}
+
+.quick-check-feedback.is-wrong {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.48);
+  color: #fef3c7;
+}
+
+.feedback-icon {
+  flex-shrink: 0;
+}
+
+/* Guided Compass Badge (Elementary & Middle Tiers) */
+.guided-compass {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 11.8px;
+  font-weight: 800;
+  text-align: center;
+  transition: all 0.16s ease;
+}
+
+.guided-compass.tone-target {
+  background: rgba(16, 185, 129, 0.24);
+  border: 1px solid rgba(16, 185, 129, 0.6);
+  color: #6ee7b7;
+}
+
+.guided-compass.tone-close {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.guided-compass.tone-guide {
+  background: rgba(14, 165, 233, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #7dd3fc;
+}
+
+/* Worked Step-by-Step Solution Drawer */
+.worked-solution-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.worked-toggle-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px dashed rgba(148, 163, 184, 0.42);
+  background: rgba(15, 23, 42, 0.55);
+  color: #cbd5e1;
+  font-size: 11.6px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.worked-toggle-btn:hover,
+.worked-toggle-btn.open {
+  border-color: #38bdf8;
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.14);
+}
+
+.worked-solution-card {
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.worked-solution-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.worked-line {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.44;
+  color: #e2e8f0;
+}
+
+.worked-exact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 11.8px;
+  color: #a7f3d0;
+}
+
+/* Step 3 Card */
+.step3-card {
+  padding: 10px 11px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-color: rgba(249, 115, 22, 0.45);
+  background: rgba(30, 41, 59, 0.75);
+}
+
+.step3-header-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .tier-pill {
@@ -973,9 +1452,103 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
   margin-top: 4px;
   padding-top: 7px;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.coach-quote-box {
+  background: rgba(2, 6, 23, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.coach-quote-tag {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+}
+
+.result-metric-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+@keyframes pulseLevelUp {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(56, 189, 248, 0);
+  }
+}
+
+.adaptive-levelup-btn {
+  width: 100%;
+  border: none;
+  border-radius: 9px;
+  padding: 8px 11px;
+  background: linear-gradient(135deg, #38bdf8, #818cf8);
+  color: #082f49;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+  animation: pulseLevelUp 2.1s infinite;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.adaptive-levelup-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.adaptive-stepdown-btn {
+  width: 100%;
+  border: 1px solid rgba(16, 185, 129, 0.6);
+  border-radius: 9px;
+  padding: 8px 11px;
+  background: rgba(16, 185, 129, 0.22);
+  color: #a7f3d0;
+  font-size: 11.8px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.adaptive-stepdown-btn:hover {
+  background: rgba(16, 185, 129, 0.34);
+  color: #ffffff;
+}
+
+.play-full-game-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  text-decoration: none;
+  font-size: 11.5px;
+  font-weight: 850;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.play-full-game-link:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.07);
 }
 
 .result-error {
@@ -1383,7 +1956,7 @@ body,
 }
 
 /* ============================================================================
-   Unified Adventure Lab Games & Physics Experiments Portal
+   Unified Gravity Lab Games & Guided 3D Physics Experiments Portal
    ============================================================================ */
 
 .hub-overlay {
@@ -1942,6 +2515,98 @@ body,
    Section 2: Interactive 3D Physics Experiments (Solve-Then-Send Lab)
    ============================================================================ */
 
+/* Portal 4-Tier Math Level Selector Bar */
+.portal-tier-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.96),
+    rgba(224, 242, 254, 0.92)
+  );
+  border: 1.5px solid rgba(14, 165, 233, 0.34);
+  box-shadow: 0 10px 26px rgba(14, 165, 233, 0.1);
+}
+
+.portal-tier-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.portal-tier-kicker {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #0369a1;
+}
+
+.portal-tier-active-desc {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.portal-tier-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.portal-tier-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.portal-tier-pill:hover {
+  border-color: #0ea5e9;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(14, 165, 233, 0.12);
+}
+
+.portal-tier-pill.active {
+  background: linear-gradient(135deg, #0284c7, #10b981);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(14, 165, 233, 0.32);
+}
+
+.portal-tier-emoji {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.portal-tier-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.portal-tier-meta strong {
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.portal-tier-meta small {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.82;
+}
+
 .lab-features-bar {
   display: flex;
   align-items: center;
@@ -2068,6 +2733,9 @@ body,
 .experiment-card.exp-surf {
   border-top-color: #06b6d4;
 }
+.experiment-card.exp-bike {
+  border-top-color: #f97316;
+}
 
 .experiment-top {
   display: flex;
@@ -2095,6 +2763,9 @@ body,
 }
 .exp-sport-pill.sport-surf {
   background: linear-gradient(135deg, #06b6d4, #0284c7);
+}
+.exp-sport-pill.sport-bike {
+  background: linear-gradient(135deg, #dc2626, #f97316);
 }
 
 .exp-tier-pill {
@@ -2220,6 +2891,9 @@ body,
   .experiments-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .portal-tier-pills {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 780px) {
@@ -2244,7 +2918,8 @@ body,
     width: 100%;
   }
   .games-grid,
-  .experiments-grid {
+  .experiments-grid,
+  .portal-tier-pills {
     grid-template-columns: 1fr;
   }
   .portal-header-actions {
