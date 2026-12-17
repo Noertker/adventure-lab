@@ -230,65 +230,96 @@ export const ForceVectorOverlay: React.FC<ForceVectorOverlayProps> = ({
         </group>
       )}
 
-      {/* Predicted Trajectory Arc (cyan glowing dotted markers) */}
+      {/* Predicted Trajectory Arc (bright glowing cyan dotted markers + landing bullseye) */}
       {showTrajectory && sampledPredicted.length > 1 && (
         <group name="predicted-trajectory-arc">
           {sampledPredicted.map((pt, idx) => (
-            <mesh key={`pred-${idx}`} position={[pt.x, pt.y + 0.08, pt.z]}>
+            <mesh key={`pred-${idx}`} position={[pt.x, pt.y + 0.14, pt.z]}>
               <sphereGeometry
-                args={[idx === sampledPredicted.length - 1 ? 0.11 : 0.068, 10, 10]}
+                args={[idx === sampledPredicted.length - 1 ? 0.14 : 0.095, 10, 10]}
               />
               <meshStandardMaterial
                 color="#38bdf8"
-                emissive="#0ea5e9"
-                emissiveIntensity={1.15}
+                emissive="#0284c7"
+                emissiveIntensity={1.45}
                 transparent
-                opacity={0.88}
-                roughness={0.2}
+                opacity={0.94}
+                roughness={0.18}
               />
             </mesh>
           ))}
 
-          {/* Predicted landing target bullseye ring */}
+          {/* Predicted landing target bullseye ring + vertical pin */}
           {predictedLanding && (
-            <mesh
+            <group
               position={[
                 predictedLanding.x,
-                predictedLanding.y + 0.04,
+                predictedLanding.y + 0.06,
                 predictedLanding.z
               ]}
-              rotation={[-Math.PI / 2, 0, 0]}
             >
-              <ringGeometry args={[0.26, 0.42, 24]} />
-              <meshStandardMaterial
-                color="#38bdf8"
-                emissive="#38bdf8"
-                emissiveIntensity={1.2}
-                side={THREE.DoubleSide}
-                transparent
-                opacity={0.85}
-              />
-            </mesh>
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry args={[0.3, 0.52, 28]} />
+                <meshStandardMaterial
+                  color="#38bdf8"
+                  emissive="#38bdf8"
+                  emissiveIntensity={1.5}
+                  side={THREE.DoubleSide}
+                  transparent
+                  opacity={0.92}
+                />
+              </mesh>
+              <mesh position={[0, 0.45, 0]}>
+                <cylinderGeometry args={[0.035, 0.035, 0.9, 10]} />
+                <meshStandardMaterial
+                  color="#7dd3fc"
+                  emissive="#38bdf8"
+                  emissiveIntensity={1.35}
+                />
+              </mesh>
+            </group>
           )}
         </group>
       )}
 
-      {/* Actual Rider Path Trail (warm amber/gold beads for Predicted vs. Actual comparison) */}
+      {/* Actual Rider Path Trail (bold glowing amber/gold beads + actual landing ring) */}
       {showTrajectory && sampledTrail.length > 1 && (
         <group name="actual-path-trail">
           {sampledTrail.map((pt, idx) => (
-            <mesh key={`trail-${idx}`} position={[pt.x, pt.y + 0.05, pt.z]}>
-              <sphereGeometry args={[0.052, 8, 8]} />
+            <mesh key={`trail-${idx}`} position={[pt.x, pt.y + 0.2, pt.z]}>
+              <sphereGeometry args={[0.082, 10, 10]} />
               <meshStandardMaterial
                 color="#fbbf24"
                 emissive="#f59e0b"
-                emissiveIntensity={0.95}
+                emissiveIntensity={1.3}
                 transparent
-                opacity={0.78}
-                roughness={0.3}
+                opacity={0.92}
+                roughness={0.22}
               />
             </mesh>
           ))}
+
+          {/* Actual landing marker ring at end of trail */}
+          {sampledTrail.length > 4 && (
+            <mesh
+              position={[
+                sampledTrail[sampledTrail.length - 1].x,
+                sampledTrail[sampledTrail.length - 1].y + 0.09,
+                sampledTrail[sampledTrail.length - 1].z
+              ]}
+              rotation={[-Math.PI / 2, 0, 0]}
+            >
+              <ringGeometry args={[0.2, 0.36, 24]} />
+              <meshStandardMaterial
+                color="#fbbf24"
+                emissive="#f59e0b"
+                emissiveIntensity={1.45}
+                side={THREE.DoubleSide}
+                transparent
+                opacity={0.95}
+              />
+            </mesh>
+          )}
         </group>
       )}
     </group>

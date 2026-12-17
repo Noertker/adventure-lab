@@ -205,10 +205,10 @@ class LabBridgeStore {
   public resetCameraForChallenge(id: ChallengeId): void {
     switch (id) {
       case "skate-10-stair-gap":
-        this.orbit.yaw = 0.85;
-        this.orbit.pitch = 0.28;
-        this.orbit.distance = 11.2;
-        this.orbit.target.set(0, 1.0, -1.6);
+        this.orbit.yaw = 1.08;
+        this.orbit.pitch = 0.25;
+        this.orbit.distance = 13.6;
+        this.orbit.target.set(0, 0.95, -2.0);
         break;
       case "skate-planet-ollie":
         this.orbit.yaw = 0.92;
@@ -1816,6 +1816,88 @@ const LabSceneContent: React.FC = () => {
       sim.predictedPoints = [];
       sim.actualTrail = [];
       sim.trailAccum = 0;
+
+      // Compute live Predicted Flight Arc immediately so kids see the dotted trajectory & landing ring while sliding!
+      const previewDrag = nextCfg.fidelity === "arcade";
+      const previewVal = nextCfg.userValue;
+      switch (nextCfg.challengeId) {
+        case "skate-10-stair-gap": {
+          const pred = predictTrajectory(
+            { x: 0, y: 1.8, z: 0 },
+            { x: 0, y: 0, z: -previewVal },
+            g,
+            {
+              surfaceHeightFn: (_x, z) => stairSurfaceY(z),
+              massKg: 60,
+              dragAreaCdA: 0.35,
+              airDensity: planet.rhoKgM3,
+              dragEnabled: previewDrag
+            }
+          );
+          sim.predictedPoints = pred.points;
+          break;
+        }
+        case "skate-planet-ollie": {
+          const launchVy = previewVal / 60;
+          const pred = predictTrajectory(
+            { x: 0, y: 0, z: 0.95 },
+            { x: 0, y: launchVy, z: -3.4 },
+            g,
+            {
+              surfaceHeightFn: () => 0,
+              massKg: 60,
+              dragAreaCdA: 0.35,
+              airDensity: planet.rhoKgM3,
+              dragEnabled: previewDrag
+            }
+          );
+          sim.predictedPoints = pred.points;
+          break;
+        }
+        case "snow-park-sweet-spot": {
+          const pred = predictTrajectory(
+            { x: 0, y: 2.4, z: 0 },
+            { x: 0, y: previewVal * SIN30, z: -previewVal * COS30 },
+            g,
+            {
+              surfaceHeightFn: () => 2.4,
+              massKg: 70,
+              dragAreaCdA: 0.42,
+              airDensity: planet.rhoKgM3,
+              dragEnabled: previewDrag
+            }
+          );
+          sim.predictedPoints = pred.points;
+          break;
+        }
+        case "snow-energy-drop": {
+          const d = clamp(previewVal, 5, 40);
+          const pts: Vec3[] = [];
+          for (let i = 0; i <= 24; i++) {
+            const frac = i / 24;
+            const distRem = d * (1 - frac);
+            pts.push({ x: 0, y: distRem * SIN30, z: distRem * COS30 });
+          }
+          sim.predictedPoints = pts;
+          break;
+        }
+        case "bike-canyon-drop": {
+          const pred = predictTrajectory(
+            { x: 0, y: BIKE_CLIFF_Y, z: 0 },
+            { x: 0, y: 0, z: -previewVal },
+            g,
+            {
+              surfaceHeightFn: (_x, z) => canyonSurfaceY(z),
+              massKg: 88,
+              dragAreaCdA: 0.55,
+              airDensity: planet.rhoKgM3,
+              dragEnabled: previewDrag
+            }
+          );
+          sim.predictedPoints = pred.points;
+          break;
+        }
+      }
       sim.outcome = null;
       sim.replayNormalized = 0;
       sim.isScrubbing = false;
