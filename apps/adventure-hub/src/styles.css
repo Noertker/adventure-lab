@@ -3436,3 +3436,93 @@ body,
   font-weight: 700;
   color: #fbbf24;
 }
+
+
+/* Step 3 Unmistakable Interactive Math Question Styling */
+.wt-math-equation-box {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(99, 102, 241, 0.16));
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 12px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wt-eq-label {
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+}
+
+.wt-eq-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #f0f9ff;
+}
+
+.wt-eq-equals {
+  color: #94a3b8;
+  font-weight: 800;
+}
+
+.wt-eq-blank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  padding: 1px 8px;
+  border-radius: 7px;
+  background: rgba(250, 204, 21, 0.2);
+  border: 1.5px dashed #facc15;
+  color: #fde047;
+  font-weight: 900;
+}
+
+.wt-answer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wt-answer-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.wt-answer-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 2px solid #38bdf8;
+  border-radius: 11px;
+  padding: 4px 10px;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
+}
+
+.wt-answer-input {
+  width: 68px;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 1.05rem;
+  font-weight: 900;
+  text-align: right;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.wt-answer-unit {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #7dd3fc;
+}

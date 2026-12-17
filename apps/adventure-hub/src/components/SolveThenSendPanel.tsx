@@ -530,13 +530,22 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
           </div>
         </div>
       ) : (
-        /* ── STAGE 3: DIAL YOUR ANSWER & SEND IT! ── */
+        /* ── STAGE 3: UNMISTAKABLE MATH QUESTION -> TYPE OR DIAL & SEND IT! ── */
         <div className="wt-body">
-          <div className="wt-eyebrow">
-            🎚️ Step 3 · {step2?.title ?? `Set ${challenge.variableLabel}`}
-          </div>
+          <div className="wt-eyebrow">🧮 Step 3 · Solve the Math Problem</div>
 
-          <div className="wt-formula-chip">{guided.formula}</div>
+          {/* Bold Math Question Prompt */}
+          <h3 className="wt-question">{guided.prompt}</h3>
+
+          {/* Highlighted Equation with "= ?" Box */}
+          <div className="wt-math-equation-box">
+            <span className="wt-eq-label">EQUATION</span>
+            <div className="wt-eq-line">
+              <code>{guided.formula}</code>
+              <span className="wt-eq-equals">=</span>
+              <span className="wt-eq-blank">?</span>
+            </div>
+          </div>
 
           {/* Planet gravity buttons only on the Planet Ollie puzzle */}
           {isPlanetOllie && planetOllieInfo && (
@@ -560,11 +569,29 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
             </div>
           )}
 
-          <div className="wt-slider-header">
-            <span className="wt-slider-label">{challenge.variableLabel}</span>
-            <strong className="wt-slider-readout">
-              {userValue.toFixed(challenge.step < 0.2 ? 1 : 0)} {challenge.unit}
-            </strong>
+          {/* Direct Typed Math Answer Input + Synced Slider */}
+          <div className="wt-answer-row">
+            <label className="wt-answer-label" htmlFor="wt-math-answer">
+              Your Answer ({challenge.variableLabel}):
+            </label>
+            <div className="wt-answer-input-wrap">
+              <input
+                id="wt-math-answer"
+                type="number"
+                className="wt-answer-input"
+                min={challenge.min}
+                max={challenge.max}
+                step={challenge.step}
+                value={Number(userValue.toFixed(2))}
+                onChange={(e) => {
+                  const parsed = parseFloat(e.target.value);
+                  if (Number.isFinite(parsed)) {
+                    onChangeValue(parsed);
+                  }
+                }}
+              />
+              <span className="wt-answer-unit">{challenge.unit}</span>
+            </div>
           </div>
 
           <input
@@ -581,7 +608,7 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
             <span>
               {challenge.min} {challenge.unit}
             </span>
-            <span>Watch the dotted flight arc!</span>
+            <span>🔵 Watch the blue landing arc move!</span>
             <span>
               {challenge.max} {challenge.unit}
             </span>
@@ -603,7 +630,7 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
                   onChangeValue(Number(exactForDisplay.toFixed(2)))
                 }
               >
-                Use {exactForDisplay.toFixed(2)} {challenge.unit}
+                Fill in {exactForDisplay.toFixed(2)} {challenge.unit}
               </button>
             </div>
           )}
@@ -614,14 +641,14 @@ export const SolveThenSendPanel: React.FC<SolveThenSendPanelProps> = ({
               className="wt-btn wt-btn-send"
               onClick={onSendIt}
             >
-              🚀 SEND IT!
+              🚀 Test Answer &amp; SEND IT!
             </button>
             <button
               type="button"
               className="wt-btn wt-btn-ghost"
               onClick={() => setShowWorkedSolution((v) => !v)}
             >
-              {showWorkedSolution ? "Hide Hint" : "💡 Show Math"}
+              {showWorkedSolution ? "Hide Hint" : "💡 Math Hint"}
             </button>
           </div>
         </div>
