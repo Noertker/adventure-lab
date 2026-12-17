@@ -4,7 +4,6 @@ import {
   CHALLENGE_LIST,
   DEFAULT_FIDELITY,
   PLANET_LIST,
-  getChallengesBySport,
   type ChallengeId,
   type ChallengeSport,
   type EnergySnapshot,
@@ -18,7 +17,7 @@ import {
 } from "./components/SolveThenSendPanel";
 import { LabScene, type LabTelemetry } from "./scene/LabScene";
 
-type AppView = "lab" | "hub";
+type AppView = "hub" | "lab";
 
 const INITIAL_ENERGY: EnergySnapshot = {
   kineticTransJ: 0,
@@ -60,86 +59,103 @@ const INITIAL_TELEMETRY: LabTelemetry = {
   massKg: 60
 };
 
-interface HubSportCard {
-  id: ChallengeSport;
+interface PlayableGameCard {
+  id: string;
   name: string;
   emoji: string;
+  url: string;
   tagline: string;
+  highlights: string;
   accent: string;
-  physicsTopics: string[];
-  description: string;
+  badge: string;
+  tags: readonly string[];
 }
 
-const HUB_SPORTS: readonly HubSportCard[] = [
+const PLAYABLE_GAMES: readonly PlayableGameCard[] = [
   {
-    id: "surf",
+    id: "swell-lab",
     name: "SwellLab",
     emoji: "🌊",
-    tagline: "Surf & Ocean Wave Hydrodynamics",
-    accent: "card-surf",
-    physicsTopics: [
-      "Airy Deep-Water Dispersion",
-      "Iribarren Breaker Classification",
-      "Archimedes Board Buoyancy"
-    ],
-    description:
-      "Sculpt ocean swells, tune seabed reef slopes to dial plunging hollow barrels, and shape custom surfboards in seawater."
+    url: "https://noertker.github.io/swell-lab/",
+    tagline: "Surf & Ocean Wave Simulator",
+    highlights:
+      "Custom surfboard shaping room, 30 ft swells, Mavericks / Huntington / San O presets, sharks, sea lions & earnable Dolphin Escort Pod!",
+    accent: "game-swell",
+    badge: "Ocean Sim",
+    tags: [
+      "30 ft Swells",
+      "Board Shaping Room",
+      "Mavericks · Huntington · San O",
+      "Dolphin Escort Pod"
+    ]
   },
   {
-    id: "snow",
+    id: "snow-lab",
     name: "SnowLab",
     emoji: "🏔️",
-    tagline: "Alpine Slopes, Kickers & Conservation of Energy",
-    accent: "card-snow",
-    physicsTopics: [
-      "30° Inclined-Plane Dynamics",
-      "Gravitational Potential → Kinetic",
-      "Projectile Sweet-Spot Range"
-    ],
-    description:
-      "Position alpine start gates using Conservation of Energy, feel Coulomb snow friction, and stomp 18-meter terrain park jumps."
+    url: "https://noertker.github.io/snow-lab/",
+    tagline: "Big Mountain, Terrain Park & Arcade Ski/Snowboard",
+    highlights:
+      "Ride bears & moose, freeze bears with snowballs, rescue Jerrys, Porcupine Snowmobile rescue, rail-to-rail transfers, creek log grinds & full run replays!",
+    accent: "game-snow",
+    badge: "Alpine Arcade",
+    tags: [
+      "Ride Bears & Moose",
+      "Snowball Freeze",
+      "Porcupine Snowmobile",
+      "Full Run Replays"
+    ]
   },
   {
-    id: "skate",
+    id: "bike-lab",
+    name: "Bike Lab",
+    emoji: "🚵",
+    url: "https://noertker.github.io/bike-lab/",
+    tagline: "Red Bull Rampage, Red Rock Spine & Jump Designer",
+    highlights:
+      "Pure gravity downhill, hydraulic disc brakes, 12.5m Spine Mega Drop, 360° Flatspin Bike Kick-Outs & interactive Jump/Drop Kinematics Designer!",
+    accent: "game-bike",
+    badge: "Freeride MTB",
+    tags: [
+      "12.5m Mega Drop",
+      "360° Flatspins",
+      "Hydraulic Disc Brakes",
+      "Jump Kinematics Designer"
+    ]
+  },
+  {
+    id: "snowflake-story",
+    name: "Snowflake and the Prisoners",
+    emoji: "🐺",
+    url: "https://noertker.github.io/snowflake-story/",
+    tagline: "5-Level 3D Story Adventure",
+    highlights:
+      "Play as Snowflake the grey husky, saw jail bars, blast 24/7 cameras with Marshy's Cookie Bombs, befriend Voyage the wise owl & drop with 50 fake parachutes!",
+    accent: "game-snowflake",
+    badge: "Story Adventure",
+    tags: [
+      "5 Story Levels",
+      "Marshy's Cookie Bombs",
+      "Voyage the Wise Owl",
+      "50 Fake Parachutes"
+    ]
+  },
+  {
+    id: "skate-lab",
     name: "Skate Lab",
     emoji: "🛹",
-    tagline: "Stair Gaps, Planetary Ollies & Impulse",
-    accent: "card-skate",
-    physicsTopics: [
-      "2D Projectile Gap Kinematics",
-      "Impulse-Momentum Theorem (J = m·Δv)",
-      "Planetary Gravity (Moon → Jupiter)"
-    ],
-    description:
-      "Solve exact roll-off velocities to clear concrete 10-stair sets and pop ollies on Earth, Mars, Jupiter, and the Moon."
-  }
-];
-
-interface RoadmapLab {
-  name: string;
-  emoji: string;
-  subtitle: string;
-  concepts: string;
-}
-
-const COMING_SOON_LABS: readonly RoadmapLab[] = [
-  {
-    name: "WingLab",
-    emoji: "🪂",
-    subtitle: "Wingsuit & Paraglider Aerodynamics",
-    concepts: "Lift-to-Drag Ratio (L/D) · Terminal Velocity · Thermal Updrafts"
-  },
-  {
-    name: "BikeLab",
-    emoji: "🚵",
-    subtitle: "Downhill MTB & Pump Track Physics",
-    concepts: "Centripetal Berm Banking · Suspension Damping · Rotational Inertia"
-  },
-  {
-    name: "ClimbLab",
-    emoji: "🧗",
-    subtitle: "Bouldering Statics & Fall Factor Lab",
-    concepts: "Static Friction Cones · Rope Elasticity · Torque & Center of Mass"
+    url: "https://noertker.github.io/skate-lab/",
+    tagline: "3D Street Plaza & Arcade Skateboarding",
+    highlights:
+      "Kickflips, 360° grinds, manuals, stairs & realistic impulse-momentum ollie physics!",
+    accent: "game-skate",
+    badge: "Street Skate",
+    tags: [
+      "Kickflips & 360° Grinds",
+      "Manuals & Stairs",
+      "3D Street Plaza",
+      "Impulse-Momentum Ollies"
+    ]
   }
 ];
 
@@ -149,8 +165,14 @@ const SPORT_ICON: Record<ChallengeSport, string> = {
   surf: "🌊"
 };
 
+const SPORT_LABEL: Record<ChallengeSport, string> = {
+  skate: "Skate Lab",
+  snow: "SnowLab",
+  surf: "SwellLab"
+};
+
 export const App: React.FC = () => {
-  const [view, setView] = useState<AppView>("lab");
+  const [view, setView] = useState<AppView>("hub");
   const [challengeId, setChallengeId] =
     useState<ChallengeId>("skate-10-stair-gap");
   const [guesses, setGuesses] = useState<Record<ChallengeId, number>>(() => {
@@ -180,16 +202,18 @@ export const App: React.FC = () => {
   const activeChallenge = CHALLENGES[challengeId];
   const currentGuess = guesses[challengeId];
 
-  const handleSelectChallenge = useCallback((id: ChallengeId) => {
-    setChallengeId(id);
-    setFrozen(false);
-    setSelectedForceId(null);
-    // Reset to Earth gravity unless switching to planet ollie (kids can always change planet after)
-    if (id !== "skate-planet-ollie") {
-      setPlanetId("earth");
-    }
-    setView("lab");
-  }, []);
+  const handleSelectChallenge = useCallback(
+    (id: ChallengeId, preservePlanet = false) => {
+      setChallengeId(id);
+      setFrozen(false);
+      setSelectedForceId(null);
+      if (!preservePlanet && id !== "skate-planet-ollie") {
+        setPlanetId("earth");
+      }
+      setView("lab");
+    },
+    []
+  );
 
   const handleGuessChange = useCallback(
     (val: number) => {
@@ -238,9 +262,10 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Global keyboard shortcuts: [V] Force Vectors, [T] Freeze-Frame, [R] Reset
+  // Global keyboard shortcuts (active in 3D Physics Lab): [V] Force Vectors, [T] Freeze-Frame, [R] Reset
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (view !== "lab") return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -268,7 +293,7 @@ export const App: React.FC = () => {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [view]);
 
   const totalStarsEarned = CHALLENGE_LIST.reduce(
     (sum, c) => sum + (bestStars[c.id] ?? 0),
@@ -276,103 +301,148 @@ export const App: React.FC = () => {
   );
   const maxStars = CHALLENGE_LIST.length * 3;
 
+  const scrollToSection = useCallback((sectionId: string) => {
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, []);
+
   return (
     <div className="app-shell">
       {/* Top Adventure Lab Navigation & Global STEM Bar */}
       <header className="top-bar">
-        <div className="brand-group">
+        <button
+          type="button"
+          className="brand-group brand-btn"
+          onClick={() => setView("hub")}
+          title="Go to Adventure Lab Portal"
+        >
           <div className="brand-logo" aria-hidden="true">
             ⚡
           </div>
           <div className="brand-text">
             <span className="brand-title">ADVENTURE LAB</span>
-            <span className="brand-subtitle">PHYSICS &amp; STEM PLATFORM</span>
+            <span className="brand-subtitle">3D GAMES &amp; PHYSICS PORTAL</span>
           </div>
-        </div>
+        </button>
 
         {/* View Tabs */}
         <nav className="view-tabs" aria-label="Primary Navigation">
           <button
             type="button"
-            className={`view-tab ${view === "lab" ? "active" : ""}`}
-            onClick={() => setView("lab")}
-          >
-            🧪 Solve-Then-Send Lab
-          </button>
-          <button
-            type="button"
             className={`view-tab ${view === "hub" ? "active" : ""}`}
             onClick={() => setView("hub")}
           >
-            🧭 Adventure Hub
+            🎮 Games &amp; Portal
+          </button>
+          <button
+            type="button"
+            className={`view-tab ${view === "lab" ? "active" : ""}`}
+            onClick={() => setView("lab")}
+          >
+            🧪 3D Physics Lab
           </button>
         </nav>
 
-        {/* Global STEM Controls */}
-        <div className="stem-toolbar">
-          <button
-            type="button"
-            className={`toolbar-pill ${vectorsVisible ? "on" : ""}`}
-            onClick={() => setVectorsVisible((v) => !v)}
-            title="Toggle 3D Force Vectors (V)"
-          >
-            <span className="pill-key">V</span> Vectors{" "}
-            <strong>{vectorsVisible ? "ON" : "OFF"}</strong>
-          </button>
-
-          <button
-            type="button"
-            className={`toolbar-pill ${frozen ? "frozen" : ""}`}
-            onClick={handleToggleFreeze}
-            title="Toggle Freeze-Frame Pause (T)"
-          >
-            <span className="pill-key">T</span>{" "}
-            {frozen ? "Frozen" : "Freeze"}
-          </button>
-
-          {/* Textbook vs Arcade Fidelity Toggle */}
-          <div className="fidelity-switch" role="group" aria-label="Physics Fidelity">
+        {/* Right Controls: Full STEM Toolbar in Lab view, Star Counter + Lab CTA in Portal view */}
+        {view === "lab" ? (
+          <div className="stem-toolbar">
             <button
               type="button"
-              className={`fidelity-btn ${fidelity === "textbook" ? "active" : ""}`}
-              onClick={() => setFidelity("textbook")}
-              title="Idealized Textbook Physics (zero air drag / frictionless ramps)"
+              className={`toolbar-pill ${vectorsVisible ? "on" : ""}`}
+              onClick={() => setVectorsVisible((v) => !v)}
+              title="Toggle 3D Force Vectors (V)"
             >
-              Textbook
+              <span className="pill-key">V</span> Vectors{" "}
+              <strong>{vectorsVisible ? "ON" : "OFF"}</strong>
             </button>
+
             <button
               type="button"
-              className={`fidelity-btn ${fidelity === "arcade" ? "active" : ""}`}
-              onClick={() => setFidelity("arcade")}
-              title="Real-World Drag & Friction enabled"
+              className={`toolbar-pill ${frozen ? "frozen" : ""}`}
+              onClick={handleToggleFreeze}
+              title="Toggle Freeze-Frame Pause (T)"
             >
-              Arcade
+              <span className="pill-key">T</span>{" "}
+              {frozen ? "Frozen" : "Freeze"}
+            </button>
+
+            {/* Textbook vs Arcade Fidelity Toggle */}
+            <div
+              className="fidelity-switch"
+              role="group"
+              aria-label="Physics Fidelity"
+            >
+              <button
+                type="button"
+                className={`fidelity-btn ${fidelity === "textbook" ? "active" : ""}`}
+                onClick={() => setFidelity("textbook")}
+                title="Idealized Textbook Physics (zero air drag / frictionless ramps)"
+              >
+                Textbook
+              </button>
+              <button
+                type="button"
+                className={`fidelity-btn ${fidelity === "arcade" ? "active" : ""}`}
+                onClick={() => setFidelity("arcade")}
+                title="Real-World Drag & Friction enabled"
+              >
+                Arcade
+              </button>
+            </div>
+
+            {/* Planet Gravity Dropdown */}
+            <label
+              className="planet-select-wrap"
+              title="Select Planetary Gravity"
+            >
+              <span className="sr-only">Planet Gravity</span>
+              <select
+                className="planet-select"
+                value={planetId}
+                onChange={(e) => setPlanetId(e.target.value as PlanetId)}
+              >
+                {PLANET_LIST.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.emoji} {p.label} ({p.gravityMs2.toFixed(2)} m/s²)
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : (
+          <div className="portal-header-actions">
+            <div
+              className="header-stars-pill"
+              title="STEM Experiment Stars Earned"
+            >
+              <span className="header-star-icon">★</span>
+              <strong>
+                {totalStarsEarned} / {maxStars}
+              </strong>
+              <span>Lab Stars</span>
+            </div>
+            <button
+              type="button"
+              className="header-lab-cta"
+              onClick={() => setView("lab")}
+            >
+              🧪 Open 3D Lab →
             </button>
           </div>
-
-          {/* Planet Gravity Dropdown */}
-          <label className="planet-select-wrap" title="Select Planetary Gravity">
-            <span className="sr-only">Planet Gravity</span>
-            <select
-              className="planet-select"
-              value={planetId}
-              onChange={(e) => setPlanetId(e.target.value as PlanetId)}
-            >
-              {PLANET_LIST.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.emoji} {p.label} ({p.gravityMs2.toFixed(2)} m/s²)
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+        )}
       </header>
 
       {/* Main Workspace Area — WebGPU Canvas stays mounted underneath to avoid context churn */}
       <main className="workspace">
         {/* 6-Challenge Selector Strip (visible in Lab view) */}
         {view === "lab" && (
-          <div className="challenge-strip" role="tablist" aria-label="STEM Challenges">
+          <div
+            className="challenge-strip"
+            role="tablist"
+            aria-label="STEM Challenges"
+          >
             {CHALLENGE_LIST.map((c) => {
               const active = c.id === challengeId;
               const earned = bestStars[c.id] ?? 0;
@@ -385,10 +455,15 @@ export const App: React.FC = () => {
                   className={`challenge-tab sport-${c.sport} ${active ? "active" : ""}`}
                   onClick={() => handleSelectChallenge(c.id)}
                 >
-                  <span className="challenge-tab-icon">{SPORT_ICON[c.sport]}</span>
+                  <span className="challenge-tab-icon">
+                    {SPORT_ICON[c.sport]}
+                  </span>
                   <span className="challenge-tab-title">{c.title}</span>
                   {earned > 0 && (
-                    <span className="challenge-tab-stars" aria-label={`${earned} stars`}>
+                    <span
+                      className="challenge-tab-stars"
+                      aria-label={`${earned} stars`}
+                    >
                       {"★".repeat(earned)}
                     </span>
                   )}
@@ -416,7 +491,7 @@ export const App: React.FC = () => {
             onSelectForce={setSelectedForceId}
           />
 
-          {/* Floating Left & Right HUD Panels in Solve-Then-Send Lab View */}
+          {/* Floating Left & Right HUD Panels in 3D Physics Lab View */}
           {view === "lab" && (
             <>
               <SolveThenSendPanel
@@ -452,26 +527,60 @@ export const App: React.FC = () => {
             </>
           )}
 
-          {/* Adventure Hub Launcher Overlay */}
+          {/* Unified Adventure Lab Games & Physics Experiments Portal */}
           {view === "hub" && (
-            <section className="hub-overlay" aria-label="Adventure Hub All Games">
+            <section
+              className="hub-overlay"
+              aria-label="Adventure Lab Games and Physics Experiments Portal"
+            >
               <div className="hub-inner">
+                {/* Vibrant Welcome Hero */}
                 <div className="hub-hero">
-                  <div>
+                  <div className="hub-hero-copy">
                     <span className="hub-eyebrow">
-                      REAL-TIME WEBGPU PHYSICS SANDBOXES
+                      ⚡ ADVENTURE LAB · FAMILY 3D ARCADE &amp; STEM STUDIO
                     </span>
                     <h1 className="hub-heading">
-                      Solve the Physics. Send the Trick.
+                      Play 3D Action Games. Run Real Physics!
                     </h1>
                     <p className="hub-subheading">
-                      Every Adventure Lab sport shares the same deterministic
-                      120 Hz analytical physics engine — with live 3D Free-Body
-                      Diagrams, Mechanical Energy conservation meters, and
-                      freeze-frame replay scrubbers.
+                      Launch straight into 5 custom-built 3D browser games — from
+                      surfing 30 ft ocean barrels and riding mountain bears to
+                      stomp-landing canyon mega-drops and rescuing prisoners with
+                      Snowflake — then dive into 6 interactive 3D physics
+                      experiments!
                     </p>
+                    <div className="hero-actions">
+                      <button
+                        type="button"
+                        className="hero-btn hero-btn-primary"
+                        onClick={() => scrollToSection("games-section")}
+                      >
+                        🎮 Play 5 Games Now
+                      </button>
+                      <button
+                        type="button"
+                        className="hero-btn hero-btn-secondary"
+                        onClick={() => scrollToSection("experiments-section")}
+                      >
+                        🧪 Explore 6 Physics Experiments
+                      </button>
+                    </div>
                   </div>
+
                   <div className="hub-progress-card">
+                    <div className="hero-stat-row">
+                      <div className="hero-stat">
+                        <strong>5</strong>
+                        <span>3D Games</span>
+                      </div>
+                      <div className="hero-stat-divider" aria-hidden="true" />
+                      <div className="hero-stat">
+                        <strong>{CHALLENGE_LIST.length}</strong>
+                        <span>Physics Labs</span>
+                      </div>
+                    </div>
+                    <div className="progress-divider" />
                     <span className="progress-label">STEM Mission Stars</span>
                     <div className="progress-score">
                       <span className="progress-star">★</span>
@@ -484,94 +593,214 @@ export const App: React.FC = () => {
                       className="hub-resume-btn"
                       onClick={() => setView("lab")}
                     >
-                      Return to Active Lab →
+                      Launch 3D Physics Lab →
                     </button>
                   </div>
                 </div>
 
-                {/* Live Sport Launcher Cards */}
-                <div className="hub-grid">
-                  {HUB_SPORTS.map((sport) => {
-                    const sportChallenges = getChallengesBySport(sport.id);
-                    return (
+                {/* ============================================================
+                    SECTION 1: Playable 3D Games (Play Now!)
+                   ============================================================ */}
+                <div id="games-section" className="portal-section">
+                  <div className="section-banner">
+                    <div>
+                      <span className="section-kicker kicker-games">
+                        🎮 SECTION 1 · PLAY NOW IN YOUR BROWSER
+                      </span>
+                      <h2 className="section-heading">
+                        Playable 3D Games (Play Now!)
+                      </h2>
+                      <p className="section-desc">
+                        Every game runs live in 3D right in your browser — pick
+                        your world and click <strong>Play Game</strong>!
+                      </p>
+                    </div>
+                    <span className="section-count-pill">
+                      5 Games Live · Free to Play
+                    </span>
+                  </div>
+
+                  <div className="games-grid">
+                    {PLAYABLE_GAMES.map((game) => (
                       <article
-                        key={sport.id}
-                        className={`hub-card ${sport.accent}`}
+                        key={game.id}
+                        className={`game-card ${game.accent}`}
                       >
-                        <div className="hub-card-top">
-                          <span className="hub-card-emoji">{sport.emoji}</span>
-                          <div>
-                            <h2 className="hub-card-title">{sport.name}</h2>
-                            <p className="hub-card-tagline">{sport.tagline}</p>
+                        <div className="game-card-banner">
+                          <div className="game-emoji-bubble" aria-hidden="true">
+                            {game.emoji}
+                          </div>
+                          <div className="game-banner-meta">
+                            <div className="game-badge-row">
+                              <span className="game-live-dot" />
+                              <span className="game-badge-text">
+                                {game.badge}
+                              </span>
+                            </div>
+                            <h3 className="game-card-title">{game.name}</h3>
+                            <p className="game-card-tagline">{game.tagline}</p>
                           </div>
                         </div>
 
-                        <p className="hub-card-desc">{sport.description}</p>
+                        <div className="game-card-body">
+                          <p className="game-card-desc">{game.highlights}</p>
 
-                        <div className="topic-list">
-                          {sport.physicsTopics.map((topic) => (
-                            <span key={topic} className="topic-chip">
-                              {topic}
+                          <div className="game-tags">
+                            {game.tags.map((tag) => (
+                              <span key={tag} className="game-tag">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+
+                          <a
+                            href={game.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="play-game-btn"
+                          >
+                            <span className="play-tri" aria-hidden="true">
+                              ▶
                             </span>
-                          ))}
-                        </div>
-
-                        <div className="hub-challenges-list">
-                          <span className="hub-challenges-label">
-                            Solve-Then-Send Missions
-                          </span>
-                          {sportChallenges.map((ch) => {
-                            const stars = bestStars[ch.id] ?? 0;
-                            return (
-                              <button
-                                key={ch.id}
-                                type="button"
-                                className="hub-mission-btn"
-                                onClick={() => handleSelectChallenge(ch.id)}
-                              >
-                                <div className="hub-mission-info">
-                                  <strong>{ch.title}</strong>
-                                  <span>{ch.tier}</span>
-                                </div>
-                                <div className="hub-mission-right">
-                                  {stars > 0 && (
-                                    <span className="hub-stars">
-                                      {"★".repeat(stars)}
-                                    </span>
-                                  )}
-                                  <span className="hub-go">Launch →</span>
-                                </div>
-                              </button>
-                            );
-                          })}
+                            <span>Play Game</span>
+                            <span className="play-ext" aria-hidden="true">
+                              ↗
+                            </span>
+                          </a>
                         </div>
                       </article>
-                    );
-                  })}
-                </div>
-
-                {/* Coming Soon Roadmap Strip */}
-                <div className="roadmap-section">
-                  <div className="roadmap-header">
-                    <span className="hub-eyebrow">EXPANSION ROADMAP</span>
-                    <h3>Coming Soon to Adventure Lab</h3>
-                  </div>
-                  <div className="roadmap-grid">
-                    {COMING_SOON_LABS.map((lab) => (
-                      <div key={lab.name} className="roadmap-card">
-                        <div className="roadmap-top">
-                          <span className="roadmap-emoji">{lab.emoji}</span>
-                          <div>
-                            <h4>{lab.name}</h4>
-                            <p>{lab.subtitle}</p>
-                          </div>
-                          <span className="soon-pill">Coming Soon</span>
-                        </div>
-                        <div className="roadmap-concepts">{lab.concepts}</div>
-                      </div>
                     ))}
                   </div>
                 </div>
+
+                {/* ============================================================
+                    SECTION 2: Interactive 3D Physics Experiments (Solve-Then-Send Lab)
+                   ============================================================ */}
+                <div id="experiments-section" className="portal-section">
+                  <div className="section-banner">
+                    <div>
+                      <span className="section-kicker kicker-lab">
+                        🧪 SECTION 2 · BUILT-IN SOLVE-THEN-SEND 3D LAB
+                      </span>
+                      <h2 className="section-heading">
+                        Interactive 3D Physics Experiments
+                      </h2>
+                      <p className="section-desc">
+                        Solve the real physics equation, dial in your speed,
+                        height, wave period, or board volume, and hit{" "}
+                        <strong>SEND IT!</strong> Inspect live 3D Force Vectors,
+                        Free-Body Diagrams, and test across planetary gravities.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="section-cta-btn"
+                      onClick={() => setView("lab")}
+                    >
+                      Open Full 3D Lab →
+                    </button>
+                  </div>
+
+                  {/* Interactive STEM Lab Capabilities & Planetary Gravity Picker */}
+                  <div className="lab-features-bar">
+                    <div className="lab-feature-chips">
+                      <span className="lab-feature-chip">
+                        <kbd>V</kbd> Live 3D Force Vectors
+                      </span>
+                      <span className="lab-feature-chip">
+                        <kbd>T</kbd> Freeze-Frame &amp; Free-Body Diagrams
+                      </span>
+                      <span className="lab-feature-chip">
+                        ⚡ Mechanical Energy Meter
+                      </span>
+                    </div>
+
+                    <div
+                      className="portal-planet-picker"
+                      role="group"
+                      aria-label="Choose Planetary Gravity for 3D Lab"
+                    >
+                      <span className="planet-picker-label">Gravity:</span>
+                      {PLANET_LIST.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className={`portal-planet-btn ${planetId === p.id ? "active" : ""}`}
+                          onClick={() => setPlanetId(p.id)}
+                          title={`${p.label} gravity (${p.gravityMs2.toFixed(2)} m/s²)`}
+                        >
+                          <span>{p.emoji}</span>
+                          <span>{p.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* All 6 Built-In 3D Kinematics Experiments */}
+                  <div className="experiments-grid">
+                    {CHALLENGE_LIST.map((ch) => {
+                      const stars = bestStars[ch.id] ?? 0;
+                      return (
+                        <article
+                          key={ch.id}
+                          className={`experiment-card exp-${ch.sport}`}
+                        >
+                          <div className="experiment-top">
+                            <span
+                              className={`exp-sport-pill sport-${ch.sport}`}
+                            >
+                              {SPORT_ICON[ch.sport]} {SPORT_LABEL[ch.sport]}
+                            </span>
+                            <span className="exp-tier-pill">{ch.tier}</span>
+                            <span
+                              className="exp-stars"
+                              aria-label={`${stars} of 3 stars earned`}
+                            >
+                              {[1, 2, 3].map((n) => (
+                                <span
+                                  key={n}
+                                  className={
+                                    n <= stars ? "exp-star-on" : "exp-star-off"
+                                  }
+                                >
+                                  ★
+                                </span>
+                              ))}
+                            </span>
+                          </div>
+
+                          <h3 className="experiment-title">{ch.title}</h3>
+                          <p className="experiment-prompt">{ch.prompt}</p>
+
+                          <div className="experiment-formula">
+                            <code>{ch.formulaDisplay}</code>
+                          </div>
+
+                          <button
+                            type="button"
+                            className="experiment-launch-btn"
+                            onClick={() => handleSelectChallenge(ch.id, true)}
+                          >
+                            <span>🧪 Launch 3D Experiment</span>
+                            <span aria-hidden="true">→</span>
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Portal Footer */}
+                <footer className="hub-footer">
+                  <span>
+                    ⚡ <strong>Adventure Lab</strong> — Deterministic 120 Hz
+                    Physics &amp; 3D Action Games
+                  </span>
+                  <span className="hub-footer-keys">
+                    Lab Shortcuts: <kbd>V</kbd> Force Vectors · <kbd>T</kbd>{" "}
+                    Freeze-Frame · <kbd>R</kbd> Reset
+                  </span>
+                </footer>
               </div>
             </section>
           )}
