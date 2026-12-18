@@ -1,31 +1,28 @@
 /**
- * Roadschool Atlas Suite Contract (v1) — Local Guest Mastery Mirror & Progress Store
+ * Adventure Lab Dual-Mode Progress & Mastery Adapter (Roadschool Atlas Suite Contract v1)
  *
- * Strictly implements the exact data shapes, slug validation, and EMA mastery formula
- * defined in `docs/SUITE_CONTRACT.md`:
- *   - Value: 100 for a pass without a hint, 60 for a pass with a hint, 0 for a miss.
- *   - Score: round(0.8 * previous + 0.2 * value), clamped 0..100.
- *   - Streak: counts consecutive passes WITHOUT a hint; resets to 0 on hint-pass or miss.
- *   - Tier: the tier of the latest attempt.
- *
- * Status: Roadschool Atlas's shared Supabase tables (`lab_problem_attempts`, `lab_skill_mastery`)
- * are proposed and NOT yet live in production. This module intentionally performs ZERO remote
- * Supabase writes and stores guest family progress in `localStorage` so it can be swapped 1-for-1
- * with the suite's shared `labMastery.ts` once the Roadschool Atlas migration runs.
+ * - When `isCloudSyncEnabled` is true AND a parent is signed in via PKCE Supabase Auth,
+ *   all reads & writes delegate verbatim to `src/suite/labMastery.ts` (`listExplorers`,
+ *   `recordAttempt`, `getMastery`).
+ * - Otherwise, runs seamlessly in Local Guest Mode (`localStorage`) mirroring the exact
+ *   database EMA trigger formula (`round(0.8 * prev + 0.2 * value)`).
  */
 
+import type { Session } from "@supabase/supabase-js";
 import type { LearningTier } from "@adventure-lab/physics";
+import {
+  SLUG,
+  getMastery as fetchCloudMastery,
+  listExplorers as fetchCloudExplorers,
+  recordAttempt as insertCloudAttempt,
+  type LabAttemptInput as CloudAttemptInput,
+  type LabId,
+  type LabSkillMastery as CloudSkillMastery
+} from "../suite/labMastery";
+import { ATLAS_URL, LAB_ID, isCloudSyncEnabled, supabase } from "../suite/supabaseClient";
 
-export type LabId = "adventure" | "financial" | "music" | "atlas";
-
-export const LAB_ID: LabId =
-  (import.meta.env.VITE_LAB_ID as LabId | undefined) ?? "adventure";
-
-export const ATLAS_URL: string =
-  (import.meta.env.VITE_ATLAS_URL as string | undefined) ??
-  "https://www.roadschoolatlas.com";
-
-export const SLUG_REGEX = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+export { ATLAS_URL, LAB_ID, isCloudSyncEnabled, type LabId };
+export const SLUG_REGEX = SLUG;
 
 export interface ExplorerProfile {
   id: string;
@@ -79,6 +76,14 @@ const DEFAULT_EXPLORER: ExplorerProfile = {
 
 const AVATAR_CHOICES = ["🧭", "🏄", "🏂", "🚵", "🛹", "🐺", "🦊", "🦉", "🚀", "⚡"];
 
+function avatarForName(name: string, index: number): string {
+  let hash = index;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_CHOICES[hash % AVATAR_CHOICES.length];
+}
+
 function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = window.localStorage.getItem(key);
@@ -110,6 +115,8 @@ export function computeNextMasteryScore(
   return Math.max(0, Math.min(100, Math.round(0.8 * previousScore + 0.2 * value)));
 }
 
+// ── Local Guest Mode Helpers ────────────────────────────────────────────────
+
 export function listExplorers(): ExplorerProfile[] {
   const saved = readJson<ExplorerProfile[]>(EXPLORERS_STORAGE_KEY, []);
   if (!Array.isArray(saved) || saved.length === 0) {
@@ -119,8 +126,9 @@ export function listExplorers(): ExplorerProfile[] {
   return saved;
 }
 
-export function getActiveExplorerId(): string {
-  const explorers = listExplorers();
+export function getActiveExplorerId(explorersOverride?: ExplorerProfile[]): string {
+  const explorers = explorersOverride ?? listExplorers();
+  if (explorers.length === 0) return "";
   try {
     const savedId = window.localStorage.getItem(ACTIVE_EXPLORER_KEY);
     if (savedId && explorers.some((e) => e.id === savedId)) {
@@ -162,31 +170,6 @@ export function getMastery(explorerId: string, labId: LabId = LAB_ID): LabSkillM
   );
 }
 
-export function getSkillMastery(
-  explorerId: string,
-  skillId: string,
-  labId: LabId = LAB_ID
-): LabSkillMastery | null {
-  const allMap = readJson<Record<string, LabSkillMastery>>(MASTERY_STORAGE_KEY, {});
-  return allMap[masteryMapKey(explorerId, labId, skillId)] ?? null;
-}
-
-export function getRecentAttempts(
-  explorerId: string,
-  limit = 20,
-  labId: LabId = LAB_ID
-): LabAttemptRecord[] {
-  const all = readJson<LabAttemptRecord[]>(ATTEMPTS_STORAGE_KEY, []);
-  return all
-    .filter((a) => a.explorer_id === explorerId && a.lab_id === labId)
-    .slice(-limit)
-    .reverse();
-}
-
-/**
- * Records an immutable attempt locally and updates the local mirror of `lab_skill_mastery`
- * using the exact Roadschool Atlas Contract v1 EMA formula.
- */
 export function recordAttempt(input: LabAttemptInput): {
   attempt: LabAttemptRecord;
   mastery: LabSkillMastery;
@@ -216,12 +199,10 @@ export function recordAttempt(input: LabAttemptInput): {
     created_at: nowIso
   };
 
-  // Append-only attempt log (keep latest 400 in localStorage)
   const existingAttempts = readJson<LabAttemptRecord[]>(ATTEMPTS_STORAGE_KEY, []);
   const nextAttempts = [...existingAttempts, attempt].slice(-400);
   writeJson(ATTEMPTS_STORAGE_KEY, nextAttempts);
 
-  // Mirror DB-computed lab_skill_mastery trigger formula exactly
   const allMastery = readJson<Record<string, LabSkillMastery>>(MASTERY_STORAGE_KEY, {});
   const mKey = masteryMapKey(attempt.explorer_id, labId, attempt.skill_id);
   const prev = allMastery[mKey];
@@ -245,4 +226,74 @@ export function recordAttempt(input: LabAttemptInput): {
   writeJson(MASTERY_STORAGE_KEY, allMastery);
 
   return { attempt, mastery };
+}
+
+// ── Unified Dual-Mode Async API (Cloud when signed in & enabled, Local Guest otherwise) ──
+
+function normalizeCloudMastery(rows: CloudSkillMastery[]): LabSkillMastery[] {
+  return rows.map((r) => ({
+    explorer_id: r.explorer_id,
+    lab_id: r.lab_id,
+    skill_id: r.skill_id,
+    mastery_score: r.mastery_score,
+    current_tier: r.current_tier,
+    streak: r.streak,
+    attempts: r.attempts,
+    updated_at: r.updated_at
+  }));
+}
+
+export async function loadExplorersForSession(
+  session: Session | null
+): Promise<ExplorerProfile[]> {
+  if (isCloudSyncEnabled && supabase && session) {
+    const rows = await fetchCloudExplorers(supabase);
+    return rows.map((r, idx) => ({
+      id: r.id,
+      name: r.name,
+      avatar: avatarForName(r.name, idx),
+      isLocalGuest: false
+    }));
+  }
+  return listExplorers();
+}
+
+export async function loadMasteryForSession(
+  session: Session | null,
+  explorerId: string
+): Promise<LabSkillMastery[]> {
+  if (!explorerId) return [];
+  if (isCloudSyncEnabled && supabase && session) {
+    const rows = await fetchCloudMastery(supabase, explorerId, LAB_ID);
+    return normalizeCloudMastery(rows);
+  }
+  return getMastery(explorerId, LAB_ID);
+}
+
+export async function recordAttemptForSession(
+  session: Session | null,
+  input: LabAttemptInput
+): Promise<LabSkillMastery[]> {
+  if (isCloudSyncEnabled && supabase && session) {
+    const payload: CloudAttemptInput = {
+      explorer_id: input.explorer_id,
+      lab_id: input.lab_id ?? LAB_ID,
+      experiment_id: input.experiment_id,
+      skill_id: input.skill_id,
+      tier: input.tier,
+      params_json: input.params_json,
+      user_answer: input.user_answer.slice(0, 500),
+      exact_answer: input.exact_answer.slice(0, 500),
+      error_pct:
+        input.error_pct !== null ? Math.max(0, Number(input.error_pct.toFixed(3))) : null,
+      used_hint: Boolean(input.used_hint),
+      passed: Boolean(input.passed)
+    };
+    await insertCloudAttempt(supabase, payload);
+    const updated = await fetchCloudMastery(supabase, input.explorer_id, LAB_ID);
+    return normalizeCloudMastery(updated);
+  }
+
+  recordAttempt(input);
+  return getMastery(input.explorer_id, LAB_ID);
 }

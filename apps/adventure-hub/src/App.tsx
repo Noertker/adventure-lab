@@ -15,7 +15,9 @@ import {
   type PhysicsFidelity,
   type PlanetId
 } from "@adventure-lab/physics";
+import type { Session } from "@supabase/supabase-js";
 import { FbdHudPanel } from "./components/FbdHudPanel";
+import { ParentAuthModal } from "./components/ParentAuthModal";
 import {
   SolveThenSendPanel,
   type LabRunOutcome
@@ -26,12 +28,20 @@ import {
   addLocalExplorer,
   getActiveExplorerId,
   getMastery,
+  isCloudSyncEnabled,
   listExplorers,
-  recordAttempt,
+  loadExplorersForSession,
+  loadMasteryForSession,
+  recordAttemptForSession,
   setActiveExplorerId,
   type ExplorerProfile,
   type LabSkillMastery
 } from "./services/labMastery";
+import {
+  getInitialSession,
+  signOutParent,
+  subscribeAuthSession
+} from "./suite/supabaseClient";
 
 type AppView = "hub" | "lab";
 
@@ -231,7 +241,10 @@ export const App: React.FC = () => {
   const lastProcessedOutcomeRef = useRef<LabRunOutcome | null>(null);
   const lastRecordedSendNonceRef = useRef<number>(0);
 
-  // Roadschool Atlas Contract v1 — Local Explorer Profiles & Skill Mastery Mirror
+  // Roadschool Atlas Contract v1 — Dual-Mode Auth, Explorers & Mastery (Cloud when enabled + signed in, Local Guest otherwise)
+  const [authSession, setAuthSession] = useState<Session | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [explorers, setExplorers] = useState<ExplorerProfile[]>(() =>
     listExplorers()
   );
@@ -244,6 +257,8 @@ export const App: React.FC = () => {
   const [explorerMenuOpen, setExplorerMenuOpen] = useState(false);
   const [newExplorerName, setNewExplorerName] = useState("");
   const explorerMenuRef = useRef<HTMLDivElement | null>(null);
+  const authSessionRef = useRef<Session | null>(null);
+  authSessionRef.current = authSession;
 
   // Dynamic Parametric Problem Generator state
   // problemSeed === 0 => canonical CHALLENGES[challengeId]; > 0 => generateDynamicChallenge(...)
@@ -349,6 +364,54 @@ export const App: React.FC = () => {
     });
   }, [activeChallenge]);
 
+  // Subscribe to Roadschool Atlas PKCE auth session when cloud sync env flag is enabled
+  useEffect(() => {
+    if (!isCloudSyncEnabled) return;
+    let active = true;
+    getInitialSession().then((s) => {
+      if (active) setAuthSession(s);
+    });
+    const unsub = subscribeAuthSession((s) => {
+      if (active) setAuthSession(s);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  // Refresh explorers & mastery whenever auth session changes
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await loadExplorersForSession(authSession);
+        if (cancelled) return;
+        setExplorers(list);
+        const nextId = getActiveExplorerId(list);
+        setActiveExplorerIdState(nextId);
+        if (nextId) {
+          const m = await loadMasteryForSession(authSession, nextId);
+          if (!cancelled) setMasteryList(m);
+        } else {
+          setMasteryList([]);
+        }
+        setSyncNotice(null);
+      } catch (err) {
+        if (!cancelled) {
+          setSyncNotice(
+            err instanceof Error
+              ? err.message
+              : "Could not load Roadschool Atlas family explorers."
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authSession]);
+
   // Close explorer popover on outside click or Escape
   useEffect(() => {
     if (!explorerMenuOpen) return;
@@ -379,12 +442,17 @@ export const App: React.FC = () => {
     }
   }, [learningTier]);
 
-  const handleSwitchExplorer = useCallback((id: string) => {
-    setActiveExplorerId(id);
-    setActiveExplorerIdState(id);
-    setMasteryList(getMastery(id));
-    setExplorerMenuOpen(false);
-  }, []);
+  const handleSwitchExplorer = useCallback(
+    (id: string) => {
+      setActiveExplorerId(id);
+      setActiveExplorerIdState(id);
+      setExplorerMenuOpen(false);
+      loadMasteryForSession(authSessionRef.current, id)
+        .then((rows) => setMasteryList(rows))
+        .catch(() => {});
+    },
+    []
+  );
 
   const handleAddExplorer = useCallback(
     (e: React.FormEvent) => {
@@ -514,7 +582,7 @@ export const App: React.FC = () => {
       }
     }
 
-    // Record Contract v1 local mastery attempt once per completed simulation run (deduplicated per sendNonce!)
+    // Record Contract v1 attempt once per completed simulation run (deduplicated per sendNonce!)
     const currentSendNonce = sendNonceRef.current;
     const ch = activeChallengeRef.current;
     if (
@@ -526,24 +594,36 @@ export const App: React.FC = () => {
       lastRecordedSendNonceRef.current = currentSendNonce;
       const ev = outcome.evaluation;
       const explorerId = activeExplorerIdRef.current;
-      recordAttempt({
-        explorer_id: explorerId,
-        experiment_id: ch.experimentId,
-        skill_id: ch.skillId,
-        tier: learningTierRef.current,
-        params_json: {
-          ...ch.params,
-          ...(ch.id === "skate-planet-ollie"
-            ? { planetId: planetIdRef.current }
-            : {})
-        },
-        user_answer: String(ev.userValue),
-        exact_answer: String(ev.exactAnswer),
-        error_pct: ev.errorPct,
-        used_hint: usedHintRef.current,
-        passed: ev.passed
-      });
-      setMasteryList(getMastery(explorerId));
+      if (explorerId) {
+        recordAttemptForSession(authSessionRef.current, {
+          explorer_id: explorerId,
+          experiment_id: ch.experimentId,
+          skill_id: ch.skillId,
+          tier: learningTierRef.current,
+          params_json: {
+            ...ch.params,
+            ...(ch.id === "skate-planet-ollie"
+              ? { planetId: planetIdRef.current }
+              : {})
+          },
+          user_answer: String(ev.userValue),
+          exact_answer: String(ev.exactAnswer),
+          error_pct: ev.errorPct,
+          used_hint: usedHintRef.current,
+          passed: ev.passed
+        })
+          .then((updatedMastery) => {
+            setMasteryList(updatedMastery);
+            setSyncNotice(null);
+          })
+          .catch((err) => {
+            setSyncNotice(
+              err instanceof Error
+                ? err.message
+                : "Could not sync attempt to Roadschool Atlas."
+            );
+          });
+      }
     }
   }, []);
 
@@ -778,65 +858,133 @@ export const App: React.FC = () => {
                 aria-label="Explorer Profile Switcher"
               >
                 <div className="explorer-popover-head">
-                  <span>Explorers</span>
-                  <span className="explorer-mode-tag">Local Guest</span>
+                  <span>Who&apos;s Playing?</span>
+                  <span
+                    className={`explorer-mode-tag ${
+                      isCloudSyncEnabled && authSession ? "synced" : ""
+                    }`}
+                  >
+                    {isCloudSyncEnabled && authSession
+                      ? "☁️ Cloud Synced"
+                      : "Local Guest"}
+                  </span>
                 </div>
+
+                {syncNotice && (
+                  <div className="explorer-sync-error">{syncNotice}</div>
+                )}
 
                 <div className="explorer-list">
-                  {explorers.map((exp) => {
-                    const isActive = exp.id === activeExplorerId;
-                    return (
-                      <button
-                        key={exp.id}
-                        type="button"
-                        className={`explorer-row-btn ${isActive ? "active" : ""}`}
-                        onClick={() => handleSwitchExplorer(exp.id)}
-                      >
-                        <span className="explorer-row-avatar" aria-hidden="true">
-                          {exp.avatar}
-                        </span>
-                        <span className="explorer-row-name">{exp.name}</span>
-                        {isActive && (
-                          <span className="explorer-row-check" aria-hidden="true">
-                            ✓
+                  {explorers.length === 0 && isCloudSyncEnabled && authSession ? (
+                    <p className="explorer-empty-note">
+                      No children found on this Roadschool Atlas account yet.
+                      Add a child in Roadschool Atlas to track progress!
+                    </p>
+                  ) : (
+                    explorers.map((exp) => {
+                      const isActive = exp.id === activeExplorerId;
+                      return (
+                        <button
+                          key={exp.id}
+                          type="button"
+                          className={`explorer-row-btn ${isActive ? "active" : ""}`}
+                          onClick={() => handleSwitchExplorer(exp.id)}
+                        >
+                          <span
+                            className="explorer-row-avatar"
+                            aria-hidden="true"
+                          >
+                            {exp.avatar}
                           </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                          <span className="explorer-row-name">{exp.name}</span>
+                          {isActive && (
+                            <span
+                              className="explorer-row-check"
+                              aria-hidden="true"
+                            >
+                              ✓
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
 
-                <form className="explorer-add-form" onSubmit={handleAddExplorer}>
-                  <input
-                    type="text"
-                    className="explorer-add-input"
-                    placeholder="+ Add Explorer name"
-                    maxLength={24}
-                    value={newExplorerName}
-                    onChange={(e) => setNewExplorerName(e.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    className="explorer-add-submit"
-                    disabled={!newExplorerName.trim()}
+                {!(isCloudSyncEnabled && authSession) && (
+                  <form
+                    className="explorer-add-form"
+                    onSubmit={handleAddExplorer}
                   >
-                    + Add
-                  </button>
-                </form>
+                    <input
+                      type="text"
+                      className="explorer-add-input"
+                      placeholder="+ Add Guest Explorer"
+                      maxLength={24}
+                      value={newExplorerName}
+                      onChange={(e) => setNewExplorerName(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="explorer-add-submit"
+                      disabled={!newExplorerName.trim()}
+                    >
+                      + Add
+                    </button>
+                  </form>
+                )}
 
                 <div className="explorer-popover-footer">
-                  <a
-                    href={ATLAS_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="explorer-atlas-link"
-                  >
-                    🧭 Roadschool Atlas ↗
-                  </a>
-                  <p className="explorer-sync-note">
-                    Local Guest Mode · Cloud sync arrives with Roadschool Atlas
-                    DB migration
-                  </p>
+                  {isCloudSyncEnabled ? (
+                    authSession ? (
+                      <div className="explorer-cloud-actions">
+                        <a
+                          href={ATLAS_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="explorer-atlas-link"
+                        >
+                          🧭 Manage Children ↗
+                        </a>
+                        <button
+                          type="button"
+                          className="explorer-signout-btn"
+                          onClick={() => {
+                            signOutParent().catch(() => {});
+                            setExplorerMenuOpen(false);
+                          }}
+                        >
+                          Sign Out
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="explorer-signin-btn"
+                        onClick={() => {
+                          setExplorerMenuOpen(false);
+                          setAuthModalOpen(true);
+                        }}
+                      >
+                        🔑 Parent Sign-In (Roadschool Atlas)
+                      </button>
+                    )
+                  ) : (
+                    <>
+                      <a
+                        href={ATLAS_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="explorer-atlas-link"
+                      >
+                        🧭 Roadschool Atlas ↗
+                      </a>
+                      <p className="explorer-sync-note">
+                        Guest Mode active · Cloud family sync activates on
+                        adventure.roadschoolatlas.com
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -1273,6 +1421,11 @@ export const App: React.FC = () => {
           )}
         </div>
       </main>
+
+      <ParentAuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+      />
     </div>
   );
 };
